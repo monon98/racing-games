@@ -390,4 +390,31 @@
 - 护栏碰撞刚体近似：**目前先不做**（2026-10-28 用户确认）。整车单一碰撞盒 + 1.8m 护栏 + 纯向外加厚 1.2m 已覆盖主要碰撞工况，接受贴坡/极端擦角的视觉穿模。`known-issues.md` #4 标注暂不处理。
 - 范围收敛结果：`known-issues.md` 仅保留 #3「复杂赛道野地高速短暂离地」作为物理遗留（重力落回 + 脱轨重生兜底）；`docs/progress.md` 待办同步收敛，不再把 #2/#4 写成未完成项。
 
+## 2026-11-04 性能与架构：实例化 / compound 护栏 / 小地图缓存 / 调参常量拆分
+- **先测后改**：用临时 Vitest 统计脚本（已删除）确认瓶颈不是 GPU 三角形，而是对象数量与静态刚体数量——场景 1,167~1,482 个 Mesh 中约 85% 是独立护栏 Mesh；1,000~1,269 个静态护栏 Body 让 SAP broadphase 每步 3.6~4.4ms，而 306 个 Body 时仅 0.19ms。因此 LOD 暂缓，优先实例化与物理合批。
+- **P0 护栏 InstancedMesh**（`src/track/generator.ts`）：所有护栏段共用单位 `BoxGeometry` + 一个材质，每实例矩阵 = 平移 × 绕 Y 旋转 × 缩放（厚、高、段长）；一个 `InstancedMesh` 同时承担主渲染与阴影，`computeBoundingSphere()` 保证视锥剔除正确。视觉段仍按原“两端实际路面边缘”对齐、段长 ×1.15 重叠。
+- **P0 环境 InstancedMesh**（`src/track/environment.ts`）：改为 4 份单位几何（树干圆柱、锥形树冠、球形树冠、石头二十面体），按“几何 × 材质”分 14 批；随机尺寸/朝向/父级 Y 旋转全部写入实例矩阵。RNG 调用顺序逐项保留，同 seed 的树/石外观与旧实现一致。
+- **P1 compound 护栏**（`src/config.ts` 新增 `BARRIER_COLLIDER_GROUP_SIZE=4`）：按左/右侧分别把连续 4 段合并成一个静态 `CANNON.Body`，每个 shape 保留原世界位置/朝向/尺寸（相对 body 原点的 offset + quaternion），碰撞形状与拆分前完全一致。简单赛道 1,224 Body → 306；极光 1,000 → 250。
+- **配套修复**：
+  - `CarPhysics` 碰撞法线改用接触点（`contact.bi.position + contact.ri` 或 `contact.bj.position + contact.rj`）而不是 `event.body.position`；compound body 的 position 是 chunk 原点，继续用旧逻辑会把法线判反。
+  - `BuiltTrack` 新增 `barrierAabbs`（每段碰撞盒世界 XZ AABB），`findSafeSpawnIndex` 改用它；compound 整体 AABB 在弯道会横跨路面，不能用于出生点判断。
+  - `tests/track.spec.ts` 的 AABB 回归改为逐 `body.shapes` + `shapeOffsets`/`shapeOrientations` 校验；新增“单护栏 InstancedMesh / 实例数匹配 / 环境仅 InstancedMesh”断言。`tests/barrier-respawn.spec.ts`、`tests/barrier-collision.spec.ts` 不改判据仍全绿。
+- **P2 小地图缓存**（`src/ui/minimap.ts`）：赛道轮廓/中心线/起终点在创建时画到离屏 canvas；每帧只 `clearRect + drawImage + 车标`，不再遍历 1,500~1,900 个点并描边两次。`Game` 持有 `MinimapRenderer`，每帧不再 new `THREE.Vector3`。
+- **P3 调参常量拆分**（新增 `src/physics/vehicle-tuning.ts`）：把原 `vehicle.ts` 顶部 42 个常量、`wheelOptionsBase` 内联悬挂/轮胎参数、方法体中有调参意义的魔法数字（转向死区/动力损失/速度 taper/squat 门/PD 增益/碰撞阈值等）集中到按子系统分组的唯一入口；`vehicle.ts` 保留 `CHASSIS_SPAWN_HEIGHT` 的 re-export 兼容既有导入。所有数值逐项对照，纯维护性重构。
+- **实测对比**（Node/Vitest，非浏览器 GPU；相对趋势可靠）：
+
+  | 指标 | 改前 | 改后 |
+  |---|---:|---:|
+  | 场景 Mesh（简单赛道） | 1,433 | **18** |
+  | 唯一几何（简单赛道） | 1,433 | **8** |
+  | 护栏 Body（简单 / 极光） | 1,224 / 1,000 | **306 / 250** |
+  | 物理 step（简单 / 极光 / 复杂） | 5.67 / 2.17 / 12.83ms | **0.58 / 0.31 / 5.55ms** |
+  | 构建耗时（简单） | 117ms | **47ms** |
+  | GLB（简单 / 复杂） | 2.98 / 3.42MB | **0.28 / 0.63MB** |
+
+  复杂赛道剩余 5.55ms 主要来自地形 Trimesh（无护栏基线 4.27ms），不属于本次合批范围。
+- **GLB 兼容性**：`InstancedMesh` 由 GLTFExporter 导出为 `EXT_mesh_gpu_instancing`，GLTFLoader 支持；本项目导入路径只读取 `userData.centerline` 后重建赛道，往返安全。既有 GLB roundtrip 测试全绿。
+- **LOD 结论**：当前总三角形 2~4 万、合批后 draw call 约 20~30 级别，LOD 收益接近零；触发条件定为总三角形 >150k、合批后 draw call >300、移动端支持或导入高模资产。
+- **门禁**：`pnpm typecheck` / 60 用例（9 spec）/ `pnpm build` 全绿。浏览器人工验收仍按 2026-10-28 用户决定跳过，不作为阻塞项。
+
 

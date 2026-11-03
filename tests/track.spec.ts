@@ -1,7 +1,7 @@
 import { describe, it } from 'vitest';
 import * as CANNON from 'cannon-es';
 import * as THREE from 'three';
-import { CAR } from '../src/config';
+import { BARRIER_COLLIDER_GROUP_SIZE, CAR } from '../src/config';
 import { buildTrack, findSafeSpawnIndex, generateCenterlinePoints, loopSelfIntersects } from '../src/track/generator';
 import { PRESET_TRACKS } from '../src/track/presets';
 import { buildTrackForMode, check, createCarRig, makeMeta } from './helpers';
@@ -201,39 +201,53 @@ describe('track generation', () => {
     check('preset has barriers', built.physics.barriers.length > 20, String(built.physics.barriers.length));
   });
 
-  it('barrier AABBs match their world transforms (static bodies)', () => {
+  it('barrier AABBs match their world transforms (static compound bodies)', () => {
     for (const preset of PRESET_TRACKS) {
       const built = buildTrackForMode('preset', 42, preset.id);
       let allContained = true;
       let aligned = true;
+      let shapeCount = 0;
+      let compoundOk = true;
       for (const b of built.physics.barriers) {
-        if (b.shapes[0] instanceof CANNON.Plane) continue;
-        const box = b.shapes[0] as CANNON.Box;
-        // 静态体 AABB 不会自动刷新：必须覆盖旋转后盒子的 8 个世界角点
-        for (const sx of [-1, 1]) {
-          for (const sy of [-1, 1]) {
-            for (const sz of [-1, 1]) {
-              const local = new CANNON.Vec3(
-                box.halfExtents.x * sx,
-                box.halfExtents.y * sy,
-                box.halfExtents.z * sz,
-              );
-              const world = b.quaternion.vmult(local, new CANNON.Vec3());
-              world.vadd(b.position, world);
-              const bb = b.aabb;
-              if (
-                world.x < bb.lowerBound.x - 1e-3 ||
-                world.y < bb.lowerBound.y - 1e-3 ||
-                world.z < bb.lowerBound.z - 1e-3 ||
-                world.x > bb.upperBound.x + 1e-3 ||
-                world.y > bb.upperBound.y + 1e-3 ||
-                world.z > bb.upperBound.z + 1e-3
-              ) {
-                allContained = false;
+        let boxes = 0;
+        for (let s = 0; s < b.shapes.length; s++) {
+          const shape = b.shapes[s];
+          if (shape instanceof CANNON.Plane) continue;
+          const box = shape as CANNON.Box;
+          boxes++;
+          shapeCount++;
+          // shape 的世界位置/朝向 = body 变换 × shapeOffset/shapeOrientation
+          const center = b.quaternion.vmult(b.shapeOffsets[s], new CANNON.Vec3());
+          center.vadd(b.position, center);
+          const worldQuat = b.quaternion.mult(b.shapeOrientations[s], new CANNON.Quaternion());
+          // 静态体 AABB 不会自动刷新：必须覆盖旋转后盒子的 8 个世界角点
+          for (const sx of [-1, 1]) {
+            for (const sy of [-1, 1]) {
+              for (const sz of [-1, 1]) {
+                const local = new CANNON.Vec3(
+                  box.halfExtents.x * sx,
+                  box.halfExtents.y * sy,
+                  box.halfExtents.z * sz,
+                );
+                const world = worldQuat.vmult(local, new CANNON.Vec3());
+                world.vadd(center, world);
+                const bb = b.aabb;
+                if (
+                  world.x < bb.lowerBound.x - 1e-3 ||
+                  world.y < bb.lowerBound.y - 1e-3 ||
+                  world.z < bb.lowerBound.z - 1e-3 ||
+                  world.x > bb.upperBound.x + 1e-3 ||
+                  world.y > bb.upperBound.y + 1e-3 ||
+                  world.z > bb.upperBound.z + 1e-3
+                ) {
+                  allContained = false;
+                }
               }
             }
           }
         }
+        // compound 每体最多 GROUP_SIZE 段；单段 body 说明合并失效
+        if (boxes > BARRIER_COLLIDER_GROUP_SIZE) compoundOk = false;
         // AABB 必须围绕 body 位置（构造期 AABB 在原点的问题会在这里暴露）
         if (
           b.position.x < b.aabb.lowerBound.x ||
@@ -246,6 +260,17 @@ describe('track generation', () => {
       }
       check(`${preset.id}: barrier AABB contains rotated corners`, allContained);
       check(`${preset.id}: barrier AABB centered on body`, aligned);
+      check(`${preset.id}: compound chunks <= 4 shapes`, compoundOk);
+      check(
+        `${preset.id}: compound shape count matches segment AABBs`,
+        shapeCount === built.barrierAabbs.length,
+        `${shapeCount} vs ${built.barrierAabbs.length}`,
+      );
+      check(
+        `${preset.id}: compound body count reduced`,
+        built.physics.barriers.length <= Math.ceil(built.barrierAabbs.length / BARRIER_COLLIDER_GROUP_SIZE) + 2,
+        `${built.physics.barriers.length} bodies for ${built.barrierAabbs.length} segments`,
+      );
     }
   });
 
@@ -256,14 +281,12 @@ describe('track generation', () => {
       for (let i = 0; i < built.points.length; i += 150) {
         const safe = findSafeSpawnIndex(built, i);
         const p = built.points[safe];
-        for (const b of built.physics.barriers) {
-          if (b.shapes[0] instanceof CANNON.Plane) continue;
-          const bb = b.aabb;
+        for (const bb of built.barrierAabbs) {
           if (
-            p.x > bb.lowerBound.x - 2.4 &&
-            p.x < bb.upperBound.x + 2.4 &&
-            p.z > bb.lowerBound.z - 1.4 &&
-            p.z < bb.upperBound.z + 1.4
+            p.x > bb.minX - 2.4 &&
+            p.x < bb.maxX + 2.4 &&
+            p.z > bb.minZ - 1.4 &&
+            p.z < bb.maxZ + 1.4
           ) {
             spawnSafe = false;
           }
@@ -271,6 +294,37 @@ describe('track generation', () => {
       }
       check(`respawn points clear of barriers (${mode})`, spawnSafe);
       check(`has barriers (${mode})`, built.physics.barriers.length > 20, String(built.physics.barriers.length));
+    }
+  });
+
+  it('barriers and environment are batched into InstancedMesh', () => {
+    for (const mode of ['simple', 'complex', 'preset'] as const) {
+      const built = buildTrackForMode(mode, 42, mode === 'preset' ? 'aurora-ring' : null);
+      const barrierBatch = built.group.getObjectByName('barriers');
+      check(
+        `single barrier InstancedMesh (${mode})`,
+        barrierBatch instanceof THREE.InstancedMesh,
+        barrierBatch?.type,
+      );
+      check(
+        `barrier instance count matches segments (${mode})`,
+        (barrierBatch as THREE.InstancedMesh).count === built.barrierAabbs.length,
+        `${(barrierBatch as THREE.InstancedMesh).count} vs ${built.barrierAabbs.length}`,
+      );
+
+      const env = built.group.getObjectByName('environment');
+      let envMeshes = 0;
+      let plainMeshes = 0;
+      env?.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        envMeshes++;
+        if (!(o as THREE.InstancedMesh).isInstancedMesh) plainMeshes++;
+      });
+      check(
+        `environment uses only InstancedMesh (${mode})`,
+        envMeshes > 0 && envMeshes <= 14 && plainMeshes === 0,
+        `${envMeshes} meshes, ${plainMeshes} plain`,
+      );
     }
   });
 

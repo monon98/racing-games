@@ -30,6 +30,11 @@ export const BARRIER_THICKNESS = 0.8;
  *  2026-10-28 0.8 → 1.2（修复旧公式把内侧面侵入路面的 bug 后，纯向外再加厚）。 */
 export const BARRIER_COLLIDER_DEPTH_EXTRA = 1.2;
 
+/** 每多少个视觉护栏段合并成一个静态 compound 碰撞体（按左右侧分别合并）。
+ *  4 段/体在 1.2km 赛道上把 ~1200 个静态 Body 降到 ~300 个，SAP broadphase 候选对大幅减少；
+ *  同时 chunk AABB 仍足够贴近路面，不会严重污染出生点判断（出生点另用每段细粒度 AABB）。 */
+export const BARRIER_COLLIDER_GROUP_SIZE = 4;
+
 /** 每次重生固定时间惩罚（ms） */
 export const TIME_PENALTY_MS = 3000;
 

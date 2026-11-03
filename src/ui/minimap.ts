@@ -1,18 +1,24 @@
 import * as THREE from 'three';
 
-/** 2D Canvas 俯视小地图：赛道轮廓 + 车 + 起终点 */
-export function drawMinimap(
+export interface MinimapRenderer {
+  /** 每帧只重绘“静态底图 + 车辆标记”，不再遍历中心线 */
+  draw(carPos: { x: number; z: number }, heading: number): void;
+}
+
+/**
+ * 2D Canvas 俯视小地图：赛道轮廓 + 车 + 起终点。
+ *
+ * 赛道轮廓/起终点在创建时绘制到离屏 canvas，运行时每帧只 drawImage + 画车辆。
+ * 旧实现每帧遍历 1500~1900 个点并描边两次，是固定的 Canvas CPU 开销。
+ */
+export function createMinimapRenderer(
   canvas: HTMLCanvasElement,
   points: THREE.Vector3[],
   roadWidth: number,
-  carPos: THREE.Vector3,
-  heading: number,
-): void {
+): MinimapRenderer {
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
   const W = canvas.width;
   const H = canvas.height;
-  ctx.clearRect(0, 0, W, H);
 
   let minX = Infinity;
   let maxX = -Infinity;
@@ -35,66 +41,85 @@ export function drawMinimap(
     pad + (maxZ - z) * scale,
   ];
 
-  // 路面（粗线描边模拟道路轮廓）
-  ctx.beginPath();
-  points.forEach((p, i) => {
-    const [sx, sy] = toScreen(p.x, p.z);
-    if (i === 0) ctx.moveTo(sx, sy);
-    else ctx.lineTo(sx, sy);
-  });
-  ctx.closePath();
-  ctx.lineWidth = Math.max(3, roadWidth * scale);
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = '#565c66';
-  ctx.stroke();
+  const staticLayer = document.createElement('canvas');
+  staticLayer.width = W;
+  staticLayer.height = H;
+  const staticCtx = staticLayer.getContext('2d');
 
-  // 中心线
-  ctx.beginPath();
-  points.forEach((p, i) => {
-    const [sx, sy] = toScreen(p.x, p.z);
-    if (i === 0) ctx.moveTo(sx, sy);
-    else ctx.lineTo(sx, sy);
-  });
-  ctx.closePath();
-  ctx.lineWidth = 1.2;
-  ctx.strokeStyle = '#9aa1ac';
-  ctx.stroke();
+  if (staticCtx) {
+    staticCtx.clearRect(0, 0, W, H);
 
-  // 起终点
-  const p0 = points[0];
-  const p1 = points[1 % points.length];
-  const [ax, ay] = toScreen(p0.x, p0.z);
-  const [bx, by] = toScreen(p1.x, p1.z);
-  const dx = bx - ax;
-  const dy = by - ay;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = (-dy / len) * 8;
-  const ny = (dx / len) * 8;
-  ctx.beginPath();
-  ctx.moveTo(ax - nx, ay - ny);
-  ctx.lineTo(ax + nx, ay + ny);
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#ffffff';
-  ctx.stroke();
+    // 路面（粗线描边模拟道路轮廓）
+    staticCtx.beginPath();
+    points.forEach((p, i) => {
+      const [sx, sy] = toScreen(p.x, p.z);
+      if (i === 0) staticCtx.moveTo(sx, sy);
+      else staticCtx.lineTo(sx, sy);
+    });
+    staticCtx.closePath();
+    staticCtx.lineWidth = Math.max(3, roadWidth * scale);
+    staticCtx.lineJoin = 'round';
+    staticCtx.lineCap = 'round';
+    staticCtx.strokeStyle = '#565c66';
+    staticCtx.stroke();
 
-  // 车辆
-  const [cx, cy] = toScreen(carPos.x, carPos.z);
-  ctx.beginPath();
-  ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
-  ctx.fillStyle = '#ffd54a';
-  ctx.fill();
-  ctx.strokeStyle = '#1a1a1a';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+    // 中心线
+    staticCtx.beginPath();
+    points.forEach((p, i) => {
+      const [sx, sy] = toScreen(p.x, p.z);
+      if (i === 0) staticCtx.moveTo(sx, sy);
+      else staticCtx.lineTo(sx, sy);
+    });
+    staticCtx.closePath();
+    staticCtx.lineWidth = 1.2;
+    staticCtx.strokeStyle = '#9aa1ac';
+    staticCtx.stroke();
 
-  // 车头朝向
-  const dirX = -Math.sin(heading) * 12;
-  const dirY = -Math.cos(heading) * 12;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy);
-  ctx.lineTo(cx + dirX, cy + dirY);
-  ctx.strokeStyle = '#ffd54a';
-  ctx.lineWidth = 2;
-  ctx.stroke();
+    // 起终点
+    const p0 = points[0];
+    const p1 = points[1 % points.length];
+    if (p0 && p1) {
+      const [ax, ay] = toScreen(p0.x, p0.z);
+      const [bx, by] = toScreen(p1.x, p1.z);
+      const dx = bx - ax;
+      const dy = by - ay;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = (-dy / len) * 8;
+      const ny = (dx / len) * 8;
+      staticCtx.beginPath();
+      staticCtx.moveTo(ax - nx, ay - ny);
+      staticCtx.lineTo(ax + nx, ay + ny);
+      staticCtx.lineWidth = 3;
+      staticCtx.strokeStyle = '#ffffff';
+      staticCtx.stroke();
+    }
+  }
+
+  return {
+    draw(carPos, heading): void {
+      if (!ctx) return;
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(staticLayer, 0, 0);
+
+      // 车辆
+      const [cx, cy] = toScreen(carPos.x, carPos.z);
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffd54a';
+      ctx.fill();
+      ctx.strokeStyle = '#1a1a1a';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // 车头朝向
+      const dirX = -Math.sin(heading) * 12;
+      const dirY = -Math.cos(heading) * 12;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + dirX, cy + dirY);
+      ctx.strokeStyle = '#ffd54a';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    },
+  };
 }

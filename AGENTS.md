@@ -22,7 +22,7 @@
 - `src/game/`：游戏主循环（Game）、单圈进度（lapProgress）、逆行判定（wrongWay）。
 - `src/utils/`：格式化与随机工具。
 - `src/pages/`：启动页、游戏页与预览页，hash 路由（`#/start`、`#/game`、`#/preview`）。
-- 常量集中在 `src/config.ts`，改动前先查这里。
+- 常量：赛道/规则常量集中在 `src/config.ts`；车辆手感/物理调参集中在 `src/physics/vehicle-tuning.ts`，改动前先查对应文件。
 
 ## 规则
 - 每个里程碑完成或状态变化后，更新 `docs/progress.md`（已完成/未完成清单）。

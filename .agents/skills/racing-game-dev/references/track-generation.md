@@ -13,15 +13,15 @@
 - `generateCenterlinePoints(meta)`：
   - 简单模式：星形随机控制点 + Catmull-Rom 闭环（光滑、不突左突右、不自交，`loopSelfIntersects` 自交重试）；**不要求直线**；长度 1600~2600m 随机，按目标长度采样（间距约 1.2m）后 `scaleLoop` 缩放。
   - 复杂模式（2026-08-14 地形优先重做）：**先生成覆盖赛道的 2D 高度图地形**（`generateTerrain`：值噪声 + 平滑插值 + 相邻格高差钳制 ≈10%，高度 0~14m，强制**双山丘**，并做**道路走廊找平**——中心线两侧约 24m 内压成最近中心线高度，保证轮距左右等高、轮胎接地），**再画 2D 闭环轨道**（复用星形控制点 + Catmull-Rom，不自交）；轨道逐点双线性采样地形高度，最后按采样点坡度 ≤12~13% 钳制；**不考虑交叉轨道**。
-- 环境（`src/track/environment.ts`）：树与石头随机生成（树干粗细/高度、树冠锥形/球形与大小、岩石大小/扁度/朝向、多套材质），随机分布且避开路面与护栏；`meta.seed` 决定布点，重生成赛道时环境同步变化。
-- 护栏（`buildBarriers`）：直道每 3 点一段、端点跟随加宽路面；站对方向差 >0.6rad（跨弯心）时两侧各自短段，杜绝横穿；缝合处无重复点。
-- 安全落点：`findSafeSpawnIndex`（跳过兜底平面）保证出生/重生不与护栏体重叠。
+- 环境（`src/track/environment.ts`）：树与石头随机生成（树干粗细/高度、树冠锥形/球形与大小、岩石大小/扁度/朝向、多套材质），随机分布且避开路面与护栏；`meta.seed` 决定布点，重生成赛道时环境同步变化。**2026-11-04 起为 14 个 `InstancedMesh`**：树干/锥形树冠/球形树冠/石头各用 1 份单位几何，按“几何 × 材质”分组，随机尺寸/朝向写进实例矩阵；RNG 调用顺序保持不变。
+- 护栏（`buildBarriers`）：直道每 3 点一段、端点跟随加宽路面；站对方向差 >0.6rad（跨弯心）时两侧各自短段，杜绝横穿；缝合处无重复点。**视觉为单个 `InstancedMesh`（单位盒 + 每实例 TRS，段长 ×1.15 重叠）**；物理按左右侧每 `BARRIER_COLLIDER_GROUP_SIZE=4` 段合成一个 compound 静态体，每段 Box 形状/位置/朝向与旧实现一致。
+- 安全落点：`findSafeSpawnIndex` 使用 `BuiltTrack.barrierAabbs`（每段细粒度世界 XZ AABB），不要用 compound body 的整体 AABB（弯道会横跨路面，误判正常落点）。
 
 ## 路面与护栏
 - 路面横向右向量 = `(t.z, 0, -t.x)` 归一化；两侧偏移 = 局部半宽 `halfWidths[i]`（直道 = 基础宽/2，弯道按曲率最多加宽 40%，见 `computeHalfWidths`，平滑处理）。
 - 路面 BufferGeometry：每个采样点两个顶点（左/右），闭合带状三角面（法线向上），存入 `roadGeometry` 供导出复用；复杂模式下左右边沿各自采样地形高度并抬高 `ROAD_TERRAIN_OFFSET=0.05m`（贴地且不被地形遮挡）。
 - 起终点线：白色薄盒横跨路面（宽度取 `points[0]` 的局部宽），按切线朝向旋转。
-- 护栏：每 3 个采样点一段，`BoxGeometry(BARRIER_THICKNESS, barrierHeight, segLen)` 置于该点局部半宽外侧 0.05m；段长 ×1.4 重叠防弯道缝隙；视觉与 cannon-es 静态 Box 一一对应；厚度 0.8m、高度 1.5 × 车高（1.8m，2026-10-28 由 1.32m 加高）。物理盒在可见内侧面向外扩 `BARRIER_COLLIDER_DEPTH_EXTRA/2`（半厚 `t/2+extra/2`、中心外移 `extra/2`）；**静态 Body 设置 position/quaternion 后必须 `updateAABB()`**。
+- 护栏：每 3 个采样点一段，段中心置于该点局部半宽外侧 0.05m；段长 ×1.15 重叠防弯道缝隙；厚度 0.8m、高度 1.5 × 车高（1.8m，2026-10-28 由 1.32m 加高）。视觉统一为 1 个 `InstancedMesh`；物理盒在可见内侧面向外扩 `BARRIER_COLLIDER_DEPTH_EXTRA/2`（半厚 `t/2+extra/2`、中心外移 `extra/2`），每侧 4 段合并为一个 compound Body，**静态 compound 体 addShape 后必须 `updateAABB()`**。
 - 脱轨判定使用 `BuiltTrack.halfWidths[idx]`（局部半宽）+ 余量。
 
 ## 地面

@@ -16,7 +16,7 @@ import { SKY_HORIZON, applyColorPipeline, bakeEnvironment, createSkyDome, create
 import { addLeaderboardEntry } from '../storage/db';
 import { findSafeSpawnIndex, type BuiltTrack } from '../track/generator';
 import { createHUD, type HudRefs } from '../ui/hud';
-import { drawMinimap } from '../ui/minimap';
+import { createMinimapRenderer, type MinimapRenderer } from '../ui/minimap';
 import { updateLapProgress } from './lapProgress';
 import { respawnDistancePenaltyM } from './penalties';
 import { isWrongWay } from './wrongWay';
@@ -40,6 +40,7 @@ export class Game {
   private readonly car: CarVisual;
   private readonly physics: CarPhysics;
   private readonly hud: HudRefs;
+  private readonly minimap: MinimapRenderer;
   private readonly audio = new AudioSystem();
   private readonly opts: GameOptions;
 
@@ -135,6 +136,7 @@ export class Game {
     this.camera.lookAt(start.clone().add(tangent.clone().multiplyScalar(4)));
 
     this.hud = createHUD(container);
+    this.minimap = createMinimapRenderer(this.hud.minimap, track.points, track.roadWidth);
     this.hud.onBack(() => opts.onBack());
     this.hud.onRestart(() => opts.onRestart());
     // 音效：用户手势 context（构造在首页“开始游戏”点击内调用）+ 静音按钮状态
@@ -226,13 +228,7 @@ export class Game {
       distancePenaltyM: this.distancePenaltyM,
       drift: this.physics.getDrifting(),
     });
-    drawMinimap(
-      this.hud.minimap,
-      this.track.points,
-      this.track.roadWidth,
-      new THREE.Vector3(state.position.x, state.position.y, state.position.z),
-      Math.atan2(state.forward.x, state.forward.z),
-    );
+    this.minimap.draw(state.position, Math.atan2(state.forward.x, state.forward.z));
     this.renderer.render(this.scene, this.camera);
   }
 

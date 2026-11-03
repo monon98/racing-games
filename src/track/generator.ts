@@ -2,6 +2,7 @@ import * as CANNON from 'cannon-es';
 import * as THREE from 'three';
 import {
   BARRIER_COLLIDER_DEPTH_EXTRA,
+  BARRIER_COLLIDER_GROUP_SIZE,
   BARRIER_HEIGHT_FACTOR,
   BARRIER_THICKNESS,
   CAR,
@@ -27,12 +28,23 @@ export interface BuiltTrack {
   group: THREE.Group;
   physics: {
     ground: CANNON.Body;
+    /** 护栏 compound 静态体（每 BARRIER_COLLIDER_GROUP_SIZE 段一个；复杂模式末尾含兜底平面） */
     barriers: CANNON.Body[];
   };
+  /** 每段护栏碰撞盒的世界 XZ AABB（compound 整体 AABB 太粗，出生点检测必须用细粒度 AABB） */
+  barrierAabbs: BarrierAabb[];
   /** 路面几何数据（用于物理 Trimesh 与 GLB 导出） */
   roadGeometry: { positions: number[]; indices: number[] };
   /** 复杂赛道的地形高度场（简单赛道为 null） */
   terrain: TerrainData | null;
+}
+
+/** 单段护栏碰撞盒的世界 XZ 包围盒（轴对齐） */
+export interface BarrierAabb {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
 }
 
 const SAMPLE_SPACING = 1.2;
@@ -451,17 +463,67 @@ function buildGroundVisual(
   return { mesh, positions: Array.from(posAttr.array as Float32Array), indices };
 }
 
+interface BarrierSegment {
+  /** 可见段中心（世界坐标，y 已抬到段中点） */
+  center: THREE.Vector3;
+  yaw: number;
+  /** 可见段长度（物理盒 z 半长 = length / 2） */
+  length: number;
+  /** 物理碰撞盒中心（向路外扩展后） */
+  colliderCenter: CANNON.Vec3;
+  /** 物理碰撞盒世界朝向 */
+  quaternion: CANNON.Quaternion;
+  /** 每段独立 Box shape（compound body 直接收编） */
+  shape: CANNON.Box;
+  /** 该段的世界 XZ AABB（出生点检测用） */
+  aabb: BarrierAabb;
+  /** 左侧 -1 / 右侧 1：compound 只在同侧合并，避免整体 AABB 横跨路面 */
+  side: -1 | 1;
+}
+
 function buildBarriers(
   points: THREE.Vector3[],
   tangents: THREE.Vector3[],
   halfWidths: number[],
   barrierHeight: number,
   terrain: TerrainData | null,
-): { visual: THREE.Mesh[]; bodies: CANNON.Body[] } {
-  const visual: THREE.Mesh[] = [];
-  const bodies: CANNON.Body[] = [];
+): { visual: THREE.InstancedMesh; bodies: CANNON.Body[]; aabbs: BarrierAabb[] } {
+  const segments: BarrierSegment[] = [];
+  const leftSegments: BarrierSegment[] = [];
+  const rightSegments: BarrierSegment[] = [];
   const material = new THREE.MeshStandardMaterial({ color: 0xcf4b4b, roughness: 0.8 });
   const n = points.length;
+
+  const emit = (
+    side: -1 | 1,
+    center: THREE.Vector3,
+    yaw: number,
+    len: number,
+    colliderCenter: CANNON.Vec3,
+  ): void => {
+    const halfExtents = new CANNON.Vec3(
+      BARRIER_THICKNESS / 2 + BARRIER_COLLIDER_DEPTH_EXTRA / 2,
+      barrierHeight / 2,
+      len / 2,
+    );
+    const shape = new CANNON.Box(halfExtents);
+    const quaternion = new CANNON.Quaternion().setFromEuler(0, yaw, 0);
+    const lower = new CANNON.Vec3();
+    const upper = new CANNON.Vec3();
+    shape.calculateWorldAABB(colliderCenter, quaternion, lower, upper);
+    const segment: BarrierSegment = {
+      center,
+      yaw,
+      length: len,
+      colliderCenter,
+      quaternion,
+      shape,
+      aabb: { minX: lower.x, maxX: upper.x, minZ: lower.z, maxZ: upper.z },
+      side,
+    };
+    segments.push(segment);
+    (side === -1 ? leftSegments : rightSegments).push(segment);
+  };
 
   const emitSegment = (a: number, b: number): void => {
     // 护栏段两端各取“该采样点的实际路面边缘”，与加宽后的路面精确对齐
@@ -470,7 +532,7 @@ function buildBarriers(
     const offsetI = halfWidths[a] + BARRIER_THICKNESS / 2 + 0.05;
     const offsetJ = halfWidths[b] + BARRIER_THICKNESS / 2 + 0.05;
 
-    for (const side of [-1, 1]) {
+    for (const side of [-1, 1] as const) {
       const eIx = points[a].x + rightI.x * offsetI * side;
       const eIz = points[a].z + rightI.z * offsetI * side;
       const eJx = points[b].x + rightJ.x * offsetJ * side;
@@ -483,28 +545,16 @@ function buildBarriers(
       const len = Math.max(0.4, dir.length() * 1.15);
       const yaw = Math.atan2(dir.x, dir.z);
 
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(BARRIER_THICKNESS, barrierHeight, len), material);
-      mesh.position.set(mid.x, mid.y + barrierHeight / 2, mid.z);
-      mesh.rotation.y = yaw;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      visual.push(mesh);
-
       // 碰撞盒向路外方向加厚：内侧面位置与可见内侧面重合，只向外扩隐形体积，
       // 高速下未接住的接触体在下一步仍与护栏重叠，求解器持续修正（防高速穿墙弹性手段）
       const outward = new THREE.Vector3(mid.x - (points[a].x + points[b].x) / 2, 0, mid.z - (points[a].z + points[b].z) / 2);
       if (outward.lengthSq() > 0) outward.normalize();
-      const body = new CANNON.Body({
-        mass: 0,
-        shape: new CANNON.Box(new CANNON.Vec3(BARRIER_THICKNESS / 2 + BARRIER_COLLIDER_DEPTH_EXTRA / 2, barrierHeight / 2, len / 2)),
-      });
-      body.position.set(mid.x + outward.x * (BARRIER_COLLIDER_DEPTH_EXTRA / 2), mid.y + barrierHeight / 2, mid.z + outward.z * (BARRIER_COLLIDER_DEPTH_EXTRA / 2));
-      body.quaternion.setFromEuler(0, yaw, 0);
-      // 静态体不会 integrate，构造期 AABB 固定在原点且之后不会自动刷新；
-      // SAPBroadphase 按错误 AABB 排序会跳过碰撞对（表现为第一次脱轨后直接穿墙）。
-      body.updateAABB();
-      bodies.push(body);
-
+      const colliderCenter = new CANNON.Vec3(
+        mid.x + outward.x * (BARRIER_COLLIDER_DEPTH_EXTRA / 2),
+        mid.y + barrierHeight / 2,
+        mid.z + outward.z * (BARRIER_COLLIDER_DEPTH_EXTRA / 2),
+      );
+      emit(side, new THREE.Vector3(mid.x, mid.y + barrierHeight / 2, mid.z), yaw, len, colliderCenter);
     }
   };
 
@@ -516,27 +566,19 @@ function buildBarriers(
     const next = points[(k + 1) % n];
     const len = Math.max(1.5, p.distanceTo(next) * 1.3);
     const yaw = Math.atan2(tangents[k].x, tangents[k].z);
-    for (const side of [-1, 1]) {
+    for (const side of [-1, 1] as const) {
       const cx = p.x + right.x * offset * side;
       const cz = p.z + right.z * offset * side;
       const cy = terrain ? terrain.sample(cx, cz) : p.y;
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(BARRIER_THICKNESS, barrierHeight, len), material);
-      mesh.position.set(cx, cy + barrierHeight / 2, cz);
-      mesh.rotation.y = yaw;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      visual.push(mesh);
       // 同上：碰撞盒向路外加厚，内侧面（碰撞反馈位置）与可见内侧面重合
       const outward = new THREE.Vector3(cx - p.x, 0, cz - p.z);
       if (outward.lengthSq() > 0) outward.normalize();
-      const body = new CANNON.Body({
-        mass: 0,
-        shape: new CANNON.Box(new CANNON.Vec3(BARRIER_THICKNESS / 2 + BARRIER_COLLIDER_DEPTH_EXTRA / 2, barrierHeight / 2, len / 2)),
-      });
-      body.position.set(cx + outward.x * (BARRIER_COLLIDER_DEPTH_EXTRA / 2), cy + barrierHeight / 2, cz + outward.z * (BARRIER_COLLIDER_DEPTH_EXTRA / 2));
-      body.quaternion.setFromEuler(0, yaw, 0);
-      body.updateAABB();
-      bodies.push(body);
+      const colliderCenter = new CANNON.Vec3(
+        cx + outward.x * (BARRIER_COLLIDER_DEPTH_EXTRA / 2),
+        cy + barrierHeight / 2,
+        cz + outward.z * (BARRIER_COLLIDER_DEPTH_EXTRA / 2),
+      );
+      emit(side, new THREE.Vector3(cx, cy + barrierHeight / 2, cz), yaw, len, colliderCenter);
     }
   };
 
@@ -555,8 +597,59 @@ function buildBarriers(
       emitSegment(i, j);
     }
   }
-  return { visual, bodies };
+
+  // 视觉：全部护栏段一个 InstancedMesh（单位盒 + 每实例 TRS），主渲染/阴影各 1 个 draw call
+  const visual = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1, 1, 1),
+    material,
+    segments.length,
+  );
+  visual.name = 'barriers';
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    dummy.position.copy(seg.center);
+    dummy.rotation.set(0, seg.yaw, 0);
+    dummy.scale.set(BARRIER_THICKNESS, barrierHeight, seg.length);
+    dummy.updateMatrix();
+    visual.setMatrixAt(i, dummy.matrix);
+  }
+  visual.instanceMatrix.needsUpdate = true;
+  visual.castShadow = true;
+  visual.receiveShadow = true;
+  // InstancedMesh 默认包围球只按基础几何计算；不刷新会导致整条赛道被错误剔除
+  visual.computeBoundingSphere();
+
+  // 物理：同侧每 BARRIER_COLLIDER_GROUP_SIZE 段合成一个 compound body。
+  // shape 仍保留每段原位置/朝向/尺寸，碰撞形状与拆分前完全一致，只减少 Body 数量。
+  const bodies: CANNON.Body[] = [];
+  for (const sideSegments of [leftSegments, rightSegments]) {
+    for (let start = 0; start < sideSegments.length; start += BARRIER_COLLIDER_GROUP_SIZE) {
+      const chunk = sideSegments.slice(start, start + BARRIER_COLLIDER_GROUP_SIZE);
+      if (chunk.length === 0) continue;
+      const origin = chunk[0].colliderCenter;
+      const body = new CANNON.Body({ mass: 0 });
+      body.position.set(origin.x, origin.y, origin.z);
+      for (const seg of chunk) {
+        body.addShape(
+          seg.shape,
+          new CANNON.Vec3(
+            seg.colliderCenter.x - origin.x,
+            seg.colliderCenter.y - origin.y,
+            seg.colliderCenter.z - origin.z,
+          ),
+          seg.quaternion,
+        );
+      }
+      // 静态体不会 integrate，必须手动刷新合并后的 AABB / boundingRadius
+      body.updateAABB();
+      bodies.push(body);
+    }
+  }
+
+  return { visual, bodies, aabbs: segments.map((s) => s.aabb) };
 }
+
 
 /** 按曲率计算每点局部半宽：直道=基础宽，弯道最多加宽 CURVE_WIDEN_MAX */
 function computeHalfWidths(
@@ -583,22 +676,21 @@ function computeHalfWidths(
   return raw.map((w, i) => (raw[(i - 1 + n) % n] + w + raw[(i + 1) % n]) / 3);
 }
 
-/** 找附近不与任何护栏体重叠的安全落点（重生/出生用，避免复活后卡进护栏导致碰撞失效） */
+/** 找附近不与任何护栏段重叠的安全落点（重生/出生用，避免复活后卡进护栏导致碰撞失效） */
 export function findSafeSpawnIndex(track: BuiltTrack, idx: number): number {
   const n = track.points.length;
   const halfW = 1.4;
   const halfL = 2.4;
   const tryIndex = (k: number): boolean => {
     const p = track.points[k];
-    for (const b of track.physics.barriers) {
-      // 跳过兜底平面（无限 AABB）
-      if (b.shapes[0] instanceof CANNON.Plane) continue;
-      const bb = b.aabb;
+    // 用每段护栏的细粒度 AABB，而不是 compound body 的整体 AABB：
+    // 后者在弯道会横跨路面，把正常落点全部误判为不安全。
+    for (const bb of track.barrierAabbs) {
       if (
-        p.x > bb.lowerBound.x - halfL &&
-        p.x < bb.upperBound.x + halfL &&
-        p.z > bb.lowerBound.z - halfW &&
-        p.z < bb.upperBound.z + halfW
+        p.x > bb.minX - halfL &&
+        p.x < bb.maxX + halfL &&
+        p.z > bb.minZ - halfW &&
+        p.z < bb.maxZ + halfW
       ) {
         return false;
       }
@@ -665,8 +757,10 @@ export function buildTrack(meta: TrackMeta, centerline: THREE.Vector3[]): BuiltT
   // 环境装饰（树/石头，避开路面）
   group.add(buildEnvironment(meta, points, halfWidths, Math.max(...halfWidths), terrain));
 
-  const { visual: barrierVisual, bodies: barrierBodies } = buildBarriers(points, tangents, halfWidths, barrierHeight, terrain);
-  for (const b of barrierVisual) group.add(b);
+  const { visual: barrierVisual, bodies: barrierBodies, aabbs: barrierAabbs } = buildBarriers(
+    points, tangents, halfWidths, barrierHeight, terrain,
+  );
+  group.add(barrierVisual);
 
   // 物理地面：简单模式用无限平面；复杂模式用整片地形 Trimesh + y=-30 安全兜底平面
   let ground: CANNON.Body;
@@ -704,6 +798,7 @@ export function buildTrack(meta: TrackMeta, centerline: THREE.Vector3[]): BuiltT
     barrierHeight,
     group,
     physics: { ground, barriers: barrierBodies },
+    barrierAabbs,
     roadGeometry: { positions, indices },
     terrain,
   };

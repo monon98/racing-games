@@ -12,7 +12,7 @@ description: 'Implementation guidelines for the three.js racing game in the repo
 ## Core Conventions
 
 - 包管理一律用 `pnpm`；验证命令 `pnpm typecheck` 与 `pnpm build` 必须通过。
-- TypeScript `strict`；公共数据类型集中在 `src/types.ts`；游戏常量集中在 `src/config.ts`，改动前先查。
+- TypeScript `strict`；公共数据类型集中在 `src/types.ts`；赛道/规则常量集中在 `src/config.ts`，车辆手感调参集中在 `src/physics/vehicle-tuning.ts`，改动前先查对应文件。
 - 尺寸比例固定：车宽 1.7m、车高 1.2m、车长 3.6m（2026-10-20 整车缩小，原 2.0/1.4/4.2），赛道基础宽保持 12.0m（`ROAD_WIDTH_MULTIPLIER = 12/1.7`），弯道按曲率最多再加宽 40%，护栏高 = 1.5 × 车高（1.8m，2026-10-28 加高），1 单位 = 1m。
 - 单活动赛道：IndexedDB 只存一条，重新生成/导入会清除旧排行榜；排行榜为单圈计时升序前 10。
 - 汽车与赛道必须代码生成；汽车同一模型函数只接受颜色参数。
@@ -21,7 +21,7 @@ description: 'Implementation guidelines for the three.js racing game in the repo
 ## Workflows
 
 ### 赛道生成或物理调整
-读 `references/track-generation.md` 与 `references/physics-and-rules.md`，然后修改 `src/track/generator.ts`、`src/track/presets.ts`、`src/physics/vehicle.ts`、`src/game/Game.ts`。
+读 `references/track-generation.md` 与 `references/physics-and-rules.md`，然后修改 `src/track/generator.ts`、`src/track/presets.ts`、`src/physics/vehicle.ts`、`src/physics/vehicle-tuning.ts`、`src/game/Game.ts`。
 - 赛道为“预设 + 自定义”两类来源：默认预设轨道（`src/track/presets.ts`，固定控制点、确定性输出、不随生成器版本漂移）；简单/复杂随机生成为“自定义”模式。新增预设只需在 `PRESET_TRACKS` 追加（id 发布后不可改，`presetId` 随 GLB 往返）。
 
 ### 存储、排行榜或 GLTF 导入导出
@@ -30,7 +30,7 @@ description: 'Implementation guidelines for the three.js racing game in the repo
 ### 汽车模型 / 相机 / HUD / 页面
 直接阅读 `src/car/createCar.ts`、`src/game/Game.ts`、`src/ui/`、`src/pages/`；保持模块边界：模型生成不依赖物理，物理状态由 `CarPhysics` 提供。
 - 汽车碰撞判定为整车单一碰撞盒（`src/physics/vehicle.ts`：底盘 Box 与车身同宽，无轮位附加碰撞盒）；撞护栏立即回弹（0.35 × 法向冲击，最低 0.8m/s）并整体保留 80% 速度（`COLLISION_BOUNCE` / `COLLISION_SPEED_RETAIN`）。
-- 小地图（`src/ui/minimap.ts`）：X 轴必须镜像（3D 追尾视角 +X 在屏幕左侧），否则左右转向在小地图上相反。
+- 小地图（`src/ui/minimap.ts`）：X 轴必须镜像（3D 追尾视角 +X 在屏幕左侧），否则左右转向在小地图上相反；赛道底图在 `createMinimapRenderer` 中缓存到离屏 canvas，每帧只画底图 + 车标，不要在 tick 里重新遍历中心线。
 - 启动页背景预览：`src/ui/TrackPreview.ts`，重新生成/导入赛道或改色后调用 `setTrack`/`setColor` 同步。
 - 自由镜头预览页：`#/preview`（`src/pages/PreviewPage.ts`），复用 `TrackPreview` 的 `freeCamera` 模式（OrbitControls：拖动旋转 / 右键平移 / 滚轮缩放）；支持 `setView('car' | 'scene')` 快速切换赛车/整个场景视角，首页背景预览使用 `initialView: 'car'`。
 - 静态预览（无物理同步）时 `TrackPreview` 会把轮子放到贴地位置（`wheelRadius - CHASSIS_SPAWN_HEIGHT`），避免轮子悬在车身上方。
@@ -41,4 +41,4 @@ description: 'Implementation guidelines for the three.js racing game in the repo
 - `pnpm typecheck` 通过；`pnpm test`（vitest）通过。
 - 可针对性运行：`pnpm test:track` / `test:physics` / `test:gltf` / `test:rules`。
 - `pnpm build` 通过。
-- 按 `docs/progress.md` 的人工验收清单做浏览器验证（持久化、清榜、GLB 往返、重生惩罚、暂停/返回、小地图）。
+- 按 `docs/progress.md` 的人工验收清单做浏览器验证（持久化、清榜、GLB 往返、重生惩罚、暂停/返回、小地图）；浏览器人工验收 2026-10-28 起由用户决定跳过，不阻塞交付。
