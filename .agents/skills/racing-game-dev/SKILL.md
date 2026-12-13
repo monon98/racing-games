@@ -16,7 +16,7 @@ description: 'Implementation guidelines for the three.js racing game in the repo
 - 尺寸比例固定：车宽 1.7m、车高 1.2m、车长 3.6m（2026-10-20 整车缩小，原 2.0/1.4/4.2），赛道基础宽保持 12.0m（`ROAD_WIDTH_MULTIPLIER = 12/1.7`），弯道按曲率最多再加宽 40%，护栏高 = 1.5 × 车高（1.8m，2026-10-28 加高），1 单位 = 1m。
 - 单活动赛道：IndexedDB 只存一条，重新生成/导入会清除旧排行榜；排行榜为单圈计时升序前 10。
 - 汽车与赛道必须代码生成；汽车同一模型函数只接受颜色参数。
-- 每个里程碑完成后更新 `docs/progress.md`；需求变化先更新 `docs/requirements.md`。
+- 每个里程碑完成后更新 `docs/progress.md`（已完成），未完成/不足登记到 `docs/shortcomings.md`；需求变化先更新 `docs/requirements.md`。
 
 ## Workflows
 
@@ -41,4 +41,4 @@ description: 'Implementation guidelines for the three.js racing game in the repo
 - `pnpm typecheck` 通过；`pnpm test`（vitest）通过。
 - 可针对性运行：`pnpm test:track` / `test:physics` / `test:gltf` / `test:rules`。
 - `pnpm build` 通过。
-- 按 `docs/progress.md` 的人工验收清单做浏览器验证（持久化、清榜、GLB 往返、重生惩罚、暂停/返回、小地图）；浏览器人工验收 2026-10-28 起由用户决定跳过，不阻塞交付。
+- 浏览器验证（持久化、清榜、GLB 往返、重生惩罚、暂停/返回、小地图）按需手动执行；浏览器人工验收 2026-10-28 起由用户决定跳过，不阻塞交付（状态见 `docs/shortcomings.md`「已决定不做/已跳过」）。

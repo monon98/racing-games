@@ -25,8 +25,9 @@
 - 常量：赛道/规则常量集中在 `src/config.ts`；车辆手感/物理调参集中在 `src/physics/vehicle-tuning.ts`，改动前先查对应文件。
 
 ## 规则
-- 每个里程碑完成或状态变化后，更新 `docs/progress.md`（已完成/未完成清单）。
+- 每个里程碑完成或状态变化后，更新 `docs/progress.md`（已完成清单）；未完成项/不足与改进统一登记到 `docs/shortcomings.md`。
 - 对话中确认的决策、发现的问题与修改方式，追加记录到 `docs/discussion-log.md`。
 - 需求变化先更新 `docs/requirements.md`，再改代码。
+- 文档分工与维护约定见 `docs/README.md`（同一主题只在一处写权威内容）；改文档数字前先实测（`pnpm test` / `pnpm build`），以源码为唯一事实。
 - 提交/交付前必须通过 `pnpm typecheck`、`pnpm test` 与 `pnpm build`。
 - 涉及赛道格式、物理规则或存储结构的变更，同步更新 `.agents/skills/racing-game-dev/`。

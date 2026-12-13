@@ -2,6 +2,8 @@
   "name": "racing-games",
   "private": true,
   "version": "0.1.0",
+  "author": "monon98",
+  "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@11.17.0",
   "scripts": {

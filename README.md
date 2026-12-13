@@ -1,6 +1,13 @@
 # 极速赛道 Racing
 
+[![部署状态](https://img.shields.io/github/actions/workflow/status/monon98/racing-games/deploy.yml?branch=master)](https://github.com/monon98/racing-games/actions/workflows/deploy.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![three.js](https://img.shields.io/badge/three.js-0.185-black)](https://threejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7%20(strict)-3178c6)](https://www.typescriptlang.org/)
+
 基于 [three.js](https://threejs.org/) 的代码生成赛车游戏：赛道与汽车全部由代码实时生成，支持简单/复杂两种赛道模式、单圈计时排行榜、GLTF/GLB 导入导出、本地持久化与 GitHub Pages 部署。
+
+**在线试玩**：<https://monon98.github.io/racing-games/>（push 到 `master` 后由 GitHub Actions 自动构建发布）
 
 ## 特性
 
@@ -18,7 +25,28 @@
 
 ## 技术栈
 
-Vite 8 · TypeScript 7（strict）· three.js · cannon-es · pnpm
+| 类别 | 选型 |
+| --- | --- |
+| 语言 | TypeScript 7（strict 模式） |
+| 构建 | Vite 8（rolldown）· pnpm |
+| 渲染 | three.js 0.185（ACES 色调映射、天空穹顶、PMREM 环境反射、纹素对齐阴影） |
+| 物理 | cannon-es 0.20（RaycastVehicle 四轮悬架车辆） |
+| 音效 | WebAudio 纯合成（零音频素材） |
+| 存储 | IndexedDB（赛道包 + 排行榜）· localStorage（玩家名/颜色/模式/静音） |
+| 测试 | Vitest 4（9 个 spec、60 个用例） |
+| 部署 | GitHub Actions → GitHub Pages |
+| 许可证 | [MIT](LICENSE) |
+
+## 规模快照（2026-12-14 实测）
+
+| 指标 | 数值 |
+| --- | --- |
+| 源码 | `src/` 29 个 TS 文件、约 4,131 行 |
+| 测试 | `tests/` 9 个 spec、60 个用例、约 1,482 行 |
+| 预设赛道 | 3 条（极光环道 1.8km 默认 / 落日余晖 1.8km / 回旋花廊 1.4km） |
+| 主入口包体 | 约 60KB（gzip 约 21KB）；three / cannon-es 各自独立 vendor 包缓存 |
+| 文档 | `docs/` 共 6 篇（索引、需求规则、技术架构、进度、不足与改进、决策记录） |
+| 提交 | 61 次（自 2026-08-11） |
 
 ## 快速开始
 
@@ -26,12 +54,24 @@ Vite 8 · TypeScript 7（strict）· three.js · cannon-es · pnpm
 pnpm install
 pnpm dev        # 开发服务器
 pnpm typecheck  # 类型检查
-pnpm test       # vitest 全量（9 个 spec、59 个用例）
+pnpm test       # vitest 全量（9 个 spec、60 个用例）
 pnpm build      # 生产构建到 dist/
 pnpm preview    # 预览生产构建
 ```
 
 > 本机 PowerShell 下 `npm.ps1` 被执行策略禁用；pnpm 写入全局配置目录时需授权执行。
+
+## 脚本
+
+| 命令 | 说明 |
+| --- | --- |
+| `pnpm dev` | 启动开发服务器 |
+| `pnpm build` | 生产构建到 `dist/` |
+| `pnpm preview` | 预览生产构建 |
+| `pnpm typecheck` | TypeScript 类型检查（`tsc --noEmit`） |
+| `pnpm test` | Vitest 全量测试（9 个 spec、60 个用例） |
+| `pnpm test:track` / `test:physics` / `test:gltf` / `test:rules` | 按主题单独运行测试 |
+| `pnpm test:watch` | Vitest 监听模式 |
 
 ## 操作方式
 
@@ -73,7 +113,7 @@ src/
   ui/           HUD、小地图、启动页 3D 背景预览与预览页相机
   storage/      IndexedDB 与 localStorage
   game/         游戏主循环、单圈进度、逆行判定
-docs/           需求梳理 / 技术栈 / 路线图 / 进度 / 已知问题 / 决策记录
+docs/           文档索引与维护约定 / 需求规则 / 技术架构 / 进度 / 不足与改进 / 决策记录
 .agents/skills/racing-game-dev/   项目技能（agent 协作规范）
 tests/          vitest 测试套件
 ```
@@ -82,18 +122,30 @@ tests/          vitest 测试套件
 
 1. 推送仓库到 GitHub（仓库名建议保持 `racing-games`）。
 2. 仓库 Settings → Pages → Source 选择 **GitHub Actions**。
-3. push 到 `main` 即自动构建发布（见 `.github/workflows/deploy.yml`），访问 `https://monon98.github.io/racing-games/`。
+3. push 到 `master` 即自动构建发布（见 `.github/workflows/deploy.yml`），访问 `https://monon98.github.io/racing-games/`。
 
 ## 文档
 
-- [需求梳理](docs/requirements.md)
-- [技术栈](docs/tech-stack.md)
-- [路线图](docs/roadmap.md)
-- [进度记录](docs/progress.md)
+- [文档索引与维护约定](docs/README.md)
+- [需求梳理与现行规则](docs/requirements.md)
+- [技术栈与架构](docs/tech-stack.md)
+- [进度记录（已完成）](docs/progress.md)
+- [不足与改进（未完成事项）](docs/shortcomings.md)
 - [决策与修改记录](docs/discussion-log.md)
-- [已知问题与不足](docs/known-issues.md)
-- [简历要点与技术复盘](docs/resume-highlights.md)
+
+## 贡献
+
+欢迎提交 Issue 与 Pull Request。
+
+- 包管理一律使用 **pnpm**；依赖锁定为 three.js 与 cannon-es，未经讨论不要引入新依赖（尤其不要引入 UI 框架）。
+- 提交/交付前必须通过 `pnpm typecheck`、`pnpm test` 与 `pnpm build`。
+- 需求变化先更新 [docs/requirements.md](docs/requirements.md) 再改代码；里程碑完成后同步更新 [docs/progress.md](docs/progress.md)（已完成）与 [docs/shortcomings.md](docs/shortcomings.md)（未完成/不足），决策与问题追加到 [docs/discussion-log.md](docs/discussion-log.md)。文档分工见 [docs/README.md](docs/README.md)。
+- 赛道/规则常量集中在 `src/config.ts`，车辆手感调参集中在 `src/physics/vehicle-tuning.ts`，改动前先查对应文件；数值类文档数字须先实测再写入并注明日期。
+
+## 作者
+
+[monon98](https://github.com/monon98)
 
 ## 许可
 
-[MIT](LICENSE)
+[MIT](LICENSE) © 2026 monon98
