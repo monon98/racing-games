@@ -19,6 +19,8 @@ import { trackLeaderboardKey } from '../storage/trackKey';
 import { findSafeSpawnIndex, type BuiltTrack } from '../track/generator';
 import { createHUD, type HudRefs } from '../ui/hud';
 import { createMinimapRenderer, type MinimapRenderer } from '../ui/minimap';
+import { createTouchControls, shouldShowTouchControls, type TouchControls } from '../ui/touchControls';
+import { intentFromGamepad, intentFromKeys, mergeIntents, resolveDriveInput } from './input';
 import { bestLapMs, isLapComplete, lapDurationMs } from './laps';
 import { updateLapProgress } from './lapProgress';
 import { respawnDistancePenaltyM } from './penalties';
@@ -45,6 +47,7 @@ export class Game {
   private readonly car: CarVisual;
   private readonly physics: CarPhysics;
   private readonly hud: HudRefs;
+  private readonly touch: TouchControls;
   private readonly minimap: MinimapRenderer;
   private readonly audio = new AudioSystem();
   private readonly opts: GameOptions;
@@ -157,6 +160,8 @@ export class Game {
     this.camera.lookAt(start.clone().add(tangent.clone().multiplyScalar(4)));
 
     this.hud = createHUD(container);
+    this.touch = createTouchControls(container.querySelector<HTMLElement>('.hud')!);
+    if (shouldShowTouchControls()) container.classList.add('touch-mode');
     this.minimap = createMinimapRenderer(this.hud.minimap, track.points, track.roadWidth);
     this.hud.onBack(() => opts.onBack());
     this.hud.onRestart(() => opts.onRestart());
@@ -212,6 +217,7 @@ export class Game {
   /** 失焦/切到后台：清空按键（避免 Alt-Tab 卡键）并自动暂停；回到前台后保持暂停，由空格恢复 */
   private autoPause(): void {
     this.keys.clear();
+    this.touch.reset();
     if (!this.finished) this.setPaused(true);
   }
 
@@ -236,21 +242,26 @@ export class Game {
     this.camera.updateProjectionMatrix();
   }
 
-  private computeInput(state: ReturnType<CarPhysics['getState']>): VehicleInput {
-    const forward = this.keys.has('KeyW') || this.keys.has('ArrowUp');
-    const back = this.keys.has('KeyS') || this.keys.has('ArrowDown');
-    const left = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
-    const right = this.keys.has('KeyD') || this.keys.has('ArrowRight');
-    let throttle = 0;
-    let brake = 0;
-    if (forward) throttle = 1;
-    else if (back) {
-      if (state.forwardSpeed > 1) brake = 1;
-      else throttle = -0.55;
+  /** 读取第一个已连接手柄；环境不支持/被拒绝时返回 null */
+  private readGamepad(): Gamepad | null {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return null;
+    try {
+      for (const pad of navigator.getGamepads()) {
+        if (pad && pad.connected) return pad;
+      }
+    } catch {
+      // 隐私模式/权限受限环境忽略手柄
     }
-    // 用户反馈左右方向反了：左键 → +1（左转）
-    const steering = (left ? 1 : 0) - (right ? 1 : 0);
-    return { throttle, brake, steering };
+    return null;
+  }
+
+  private computeInput(state: ReturnType<CarPhysics['getState']>): VehicleInput {
+    const intent = mergeIntents(
+      intentFromKeys(this.keys),
+      this.touch.getIntent(),
+      intentFromGamepad(this.readGamepad()),
+    );
+    return resolveDriveInput(intent, state.forwardSpeed);
   }
 
   private tick(): void {
@@ -498,6 +509,8 @@ export class Game {
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('blur', this.onBlur);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    this.touch.dispose();
+    this.container.classList.remove('touch-mode');
     this.physics.dispose();
     this.audio.dispose();
     this.sunFollower.dispose();

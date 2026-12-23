@@ -455,6 +455,16 @@
 - HUD 与启动页：HUD 多圈时显示「圈数 x/N」与「最快圈」（无完成圈显示 `--`），结算标题为「N 圈完成」并显示「N 圈 · 最快圈 mm:ss.cc」；启动页开始面板新增圈数下拉，切换时保存设置并刷新当前排行榜标题/内容（标题多圈时追加「· N 圈」）。
 - 文档与测试：新增 `tests/laps.spec.ts`（3 用例）并扩充 `tests/track-key.spec.ts`（+1）；requirements/tech-stack/README/progress/skill（physics-and-rules、storage-and-gltf）同步。验证：`pnpm typecheck`、`pnpm test`（15 spec / 80 用例）、`pnpm build`（index 70.66KB / gzip 24.47KB）全绿；浏览器人工验收按项目既有决定跳过。
 
+## 2026-12-24 第五批 P1 输入层：键盘 + 手柄 + 触屏（用户“提交代码，不推送，继续任务”）
+
+- 范围决策：按 P1 余项落地“输入层抽象 + 手柄 + 触屏”，关闭 `shortcomings.md`「平台与输入」未完成项（触屏/手柄缺失）；键鼠语义保持不变。
+- 输入抽象：新增 `src/game/input.ts`——`DriveIntent` 四向意图；`intentFromKeys`（WASD/方向键）；`intentFromGamepad`（左摇杆带 `GAMEPAD_DEADZONE=0.2`、十字键、RT/A/十字键上前进、LT/B/十字键下后退）；`mergeIntents`（多源按位或，不修改入参）；`resolveDriveInput(intent, forwardSpeed)` 沿用既有判定（前进优先；后退 >1m/s 刹车否则 -0.55 倒车；左转 +1）。
+- 手柄：`Game` 每帧读取 `navigator.getGamepads()` 中第一个已连接手柄（读取异常/无手柄安全回退空意图），与键盘、触屏意图合并后送入原车辆输入。
+- 触屏：新增 `src/ui/touchControls.ts`——`createTouchControls` 在 `.hud` 内生成四个虚拟按键（◀ ▶ 转向、刹车、油门），Pointer Events + `setPointerCapture` + 每动作 pointerId 集合支持多指同按；仅 `shouldShowTouchControls()`（`maxTouchPoints > 0` 或 `pointer: coarse`）显示，桌面隐藏；`reset()` 在失焦/自动暂停时清空按压状态；`dispose()` 释放监听与 DOM。
+- 样式：`src/styles.css` 增加触屏按键与 `.touch-mode`（隐藏桌面提示、缩小并上移小地图避免遮挡）；小屏 `@media` 适配小地图/HUD/启动页布局。
+- 测试与验证：新增 `tests/input.spec.ts`（7 用例：键映射、手柄空/摇杆死区/十字键/扳机、多源合并、油门刹车语义、转向抵消）；`pnpm typecheck`、`pnpm test`（16 spec / 87 用例）、`pnpm build` 全绿；浏览器人工验收按项目既有决定跳过。
+- 文档同步：requirements 增加「操作方式」规则；shortcomings 移除「平台与输入」节；tech-stack / README / progress / skill（physics-and-rules、SKILL.md）更新。
+
 ## 附录：简历要点与面试讲述素材（2026-12-14 由 resume-highlights.md 迁入）
 
 > 原 `docs/resume-highlights.md` 于 2026-12-14 文档整理时并入本附录：重复的技术栈/不足内容已分别归入 [tech-stack.md](tech-stack.md) 与 [shortcomings.md](shortcomings.md)，本附录只保留该文件独有的叙事素材。下方量化数字为迁入时按 2026-12-14 实测刷新的快照，现行值仍以 [tech-stack.md](tech-stack.md) 为准。

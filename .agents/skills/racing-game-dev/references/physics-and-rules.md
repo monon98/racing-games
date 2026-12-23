@@ -50,6 +50,10 @@
 - 总用时 = 运行时钟（仅未暂停/未结算且物理推进的帧累计，暂停、结算、失焦冻结，首帧 dt=0、帧间隔上限 0.05s）+ 全部时间惩罚 + 全部距离惩罚 × 0.1s/m，均计入排行榜；HUD 显示个人最佳基准，结算展示名次/新纪录/首个成绩/个人最佳。
 - 多圈（可选 **1 / 3 / 5 圈**，`LAP_COUNT_OPTIONS`，存 `racing.lapCount`）：运行时钟跨圈累计不清零；每圈冲线成功由 `isLapComplete(crossedLine, completedDistance, totalLength)` 判定（本圈完成距离 > 70% 全长），未到总圈数时记录纯圈时（相邻圈完成时刻之差，不含惩罚）、重置已完成距离与冲线状态继续，达到总圈数才结算；排行榜按「赛道身份 + 圈数」分榜（`trackLeaderboardKey(meta, laps)`，1 圈不追加、多圈追加 `:lapsN`），`LeaderboardEntry` 记录 `laps` 与 `bestLapMs`（最快纯圈时）；分享链接不携带圈数。
 
+## 输入
+- 三源输入统一归一化为 `DriveIntent`（`src/game/input.ts`）：键盘 WASD/方向键、标准 Gamepad（左摇杆/十字键转向，RT/A/十字键上前进，LT/B/十字键下后退，摇杆死区 `GAMEPAD_DEADZONE=0.2`）、触屏虚拟按键（`src/ui/touchControls.ts`，Pointer Events + `setPointerCapture` 多指同按，仅 `shouldShowTouchControls()` 为真时显示）。
+- `resolveDriveInput(intent, forwardSpeed)` 是唯一车辆输入语义入口：前进优先；后退速度 >1m/s 为刹车、否则 -0.55 倒车；左转 +1、左右抵消。`mergeIntents` 按位或合并多源。失焦/自动暂停清空键盘与触屏按压状态；手柄读取异常或无手柄回退空意图。
+
 ## 冲线
 - 进度：弧长 s 增量处理回绕（超过半圈视为跨越起点）；用纯函数 `updateLapProgress`（`src/game/lapProgress.ts`）先判断冲线、再更新 `lastS`（顺序颠倒会导致永不冲线）；`completedDistance > 0.7 × totalLength` 且 s 从尾部跨到头部才冲线（`LAP_COMPLETION_RATIO = 0.7`，`src/game/laps.ts`）。
 - 冲线后：多圈未完则 `completeLap()` 记圈时并重置本圈进度继续；达到总圈数后写入 `LeaderboardEntry`（含 flips 与可选 laps/bestLapMs，不展示 flips）并显示结算浮层。

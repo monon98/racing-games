@@ -16,7 +16,7 @@
 | 赛道格式 | GLTF 2.0（.glb 导出；.glb/.gltf 导入） | 中心线等赛道数据写入 userData/extras 随 GLB 单文件往返 |
 | 小地图 | 2D Canvas | 俯视投影绘制赛道轮廓+车辆，比第二视角 3D 渲染更轻、更清晰 |
 | 路由 | hash 路由 | `#/start` / `#/game` / `#/preview`，无需服务器配置，静态部署即可 |
-| 测试 | vitest | 15 个 spec（track/physics/gltf/rules/barrier-collision/barrier-respawn/lighting/steer-feel/crossing/race-clock/leaderboard/dispose/track-key/share/laps）+ helpers，共 80 个用例；`pnpm test` 全量，`pnpm test:track/physics/gltf/rules` 针对性运行 |
+| 测试 | vitest | 16 个 spec（track/physics/gltf/rules/barrier-collision/barrier-respawn/lighting/steer-feel/crossing/race-clock/leaderboard/dispose/track-key/share/laps/input）+ helpers，共 87 个用例；`pnpm test` 全量，`pnpm test:track/physics/gltf/rules` 针对性运行 |
 | 音效 | WebAudio 纯合成 | 零音频素材依赖：引擎声双锯齿失谐随速度变调、碰撞带通噪声、漂移啸叫；AudioContext 在用户手势内初始化，暂停/结算静音 |
 | 渲染 | three.js ACES + PMREM + 纹素对齐阴影 | 统一管线 `src/render/lighting.ts`（Game/预览页共用）：天空渐变穹顶与环境反射、太阳焦点吸附阴影纹素网格消除移车抖动；rolldown `advancedChunks` 拆 vendor 包 |
 
@@ -34,6 +34,7 @@ flowchart LR
         LAP[lapProgress 单圈进度]
         PEN[penalties 重生惩罚]
         WW[wrongWay 逆行判定]
+        INP[input 键盘/手柄/触屏意图]
     end
     subgraph Track["赛道 src/track/"]
         GEN[generator 中心线/路面/护栏/地面]
@@ -53,6 +54,7 @@ flowchart LR
         DB[("storage IndexedDB<br/>赛道包 + 赛道库 + 排行榜")]
         LS[("localStorage<br/>玩家名/颜色/模式/静音")]
         MM[ui/minimap 2D 小地图]
+        TC["ui/touchControls 触屏虚拟按键"]
     end
     S --> Track
     S --> DB
@@ -61,7 +63,9 @@ flowchart LR
     GM --> Phys
     GM --> Track
     GM --> LAP & PEN & WW
+    GM --> INP
     GM --> LIGHT & AU & MM
+    TC --> GM
     Track --> Phys
     CAR3 --> GM
     TUN --> CAR
@@ -84,7 +88,8 @@ flowchart LR
 | `src/track/noise.ts` | 地形值噪声 |
 | `src/car/createCar.ts` | 唯一汽车模型函数，仅颜色参数区分（车身 + 四轮，1.7×1.2×3.6m） |
 | `src/physics/vehicle.ts` | cannon-es RaycastVehicle：整车单一碰撞盒、四驱、梯形转向跟踪、碰撞回弹、翻车/脱轨检测、`addGround()` |
-| `src/game/Game.ts` | 游戏主循环：固定步进、运行时钟（`lastFrameAt` + `elapsedMs`）、多圈进度（`currentLap`/`lapTimesMs`/`completeLap`）、相机、HUD、键盘、失焦暂停、个人最佳读取、结算触发与结果展示 |
+| `src/game/Game.ts` | 游戏主循环：固定步进、运行时钟（`lastFrameAt` + `elapsedMs`）、多圈进度（`currentLap`/`lapTimesMs`/`completeLap`）、相机、HUD、键盘/手柄/触屏输入合并、失焦暂停、个人最佳读取、结算触发与结果展示 |
+| `src/game/input.ts` | 输入层纯函数：`DriveIntent` 四向意图、`intentFromKeys`、`intentFromGamepad`（死区 0.2）、`mergeIntents`、`resolveDriveInput`（唯一车辆输入语义入口） |
 | `src/game/lapProgress.ts` | 单圈进度纯函数（冲线判定；多圈每圈复用） |
 | `src/game/laps.ts` | 多圈规则纯函数：`LAP_COMPLETION_RATIO=0.7`、`isLapComplete`、`lapDurationMs`（累计时钟差分、负值夹 0）、`bestLapMs` |
 | `src/game/penalties.ts` | 重生惩罚纯函数（时间 + 距离，含 10m 下限） |
@@ -97,7 +102,7 @@ flowchart LR
 | `src/storage/trackKey.ts` | 排行榜稳定赛道键：预设 `preset:<presetId>`；自定义/导入 `custom:<mode>:<seed>:v<version>`（不依赖随机 `meta.id`）；多圈追加 `:lapsN`（1 圈不追加） |
 | `src/storage/leaderboard.ts` | 排行榜合并纯函数 `mergeLeaderboard`（升序、同成绩旧记录在前、截断前算名次、新纪录判定）与个人最佳 `pickPersonalBestMs` |
 | `src/storage/settings.ts` | localStorage：玩家名/颜色/模式/圈数（`racing.lapCount`，1/3/5）/静音偏好 |
-| `src/ui/hud.ts` / `src/ui/minimap.ts` / `src/ui/confirmDialog.ts` / `src/ui/TrackPreview.ts` | HUD（速度/用时/圈数/最快圈/个人最佳/惩罚/结算名次与圈数）、小地图（静态底图缓存）、自定义确认框、启动页背景/自由预览 |
+| `src/ui/hud.ts` / `src/ui/minimap.ts` / `src/ui/touchControls.ts` / `src/ui/confirmDialog.ts` / `src/ui/TrackPreview.ts` | HUD（速度/用时/圈数/最快圈/个人最佳/惩罚/结算名次与圈数）、小地图（静态底图缓存）、触屏虚拟按键（Pointer Events 多指）、自定义确认框、启动页背景/自由预览 |
 | `src/pages/` | 启动页 / 游戏页 / 预览页 |
 | `src/utils/` | 格式化与随机工具 |
 
@@ -178,15 +183,17 @@ flowchart TD
 
 多圈（2026-12-23）：启动页「圈数」下拉（`LAP_COUNT_OPTIONS = [1,3,5]`，存 `racing.lapCount`）经 `GameOptions.laps` 传入 Game；`updateRules` 中冲线后由 `isLapComplete(crossedLine, completedDistance, totalLength)` 判定本圈完成——未达总圈数时 `completeLap()` 记录纯圈时、重置 `completedDistance=0` 与 `lastS`（冲线点）继续；达到总圈数时以累计运行时钟 + 全部惩罚结算并按 `trackLeaderboardKey(meta, totalLaps)` 写入对应圈数分榜（`LeaderboardEntry` 带 `laps`/`bestLapMs`）。单圈键不变，旧榜迁移始终针对基础键；分享链接只带赛道身份、不携带圈数。
 
+输入层（2026-12-24）：`Game.computeInput` 每帧把键盘（`keys`）、手柄（`navigator.getGamepads()` 第一个已连接手柄）与触屏（`src/ui/touchControls.ts` 虚拟按键）归一化为 `DriveIntent`，经 `mergeIntents` 按位或合并后交给 `resolveDriveInput(intent, state.forwardSpeed)`，输出原 `VehicleInput`（不改变物理与手感数值）。触屏按键仅 `maxTouchPoints > 0` 或 `pointer: coarse` 时显示，Pointer Events + `setPointerCapture` 支持多指同按；失焦/自动暂停调用 `touch.reset()` 清空按压状态；`Game.dispose` 移除触屏监听。手柄读取异常或无手柄时回退空意图。
+
 ## 量化指标（实测快照）
 
-实测日期 2026-12-23（沙箱内 vite 子进程 spawn EPERM 属环境权限问题，提升权限后重跑通过）：
+实测日期 2026-12-24（沙箱内 vite 子进程 spawn EPERM 属环境权限问题，提升权限后重跑通过）：
 
 | 指标 | 数值 |
 | --- | --- |
-| 测试 | 15 个 spec、80 个用例全过（`pnpm test`）；`pnpm typecheck` 通过 |
-| 源码/测试规模 | `src/` TS 文件 35 个共 4,433 行；`tests/` 16 个文件共 1,730 行（含 helpers） |
-| 主入口包体 | `index-*.js` 70.66KB（gzip 24.47KB）；`vendor-three` 665.70KB（gzip 168.83KB）；`vendor-cannon` 99.04KB（gzip 28.67KB）；CSS 7.61KB（gzip 2.17KB） |
+| 测试 | 16 个 spec、87 个用例全过（`pnpm test`）；`pnpm typecheck` 通过 |
+| 源码/测试规模 | `src/` TS 文件 37 个共 5,008 行；`tests/` 17 个文件共 1,978 行（含 helpers） |
+| 主入口包体 | `index-*.js` 73.47KB（gzip 25.39KB）；`vendor-three` 665.70KB（gzip 168.83KB）；`vendor-cannon` 99.04KB（gzip 28.67KB）；CSS 9.02KB（gzip 2.51KB） |
 | 预设赛道 | 极光环道 1.8km（默认）/ 落日余晖 1.8km / 回旋花廊 1.4km |
 | 车辆规格 | 1.7×1.2×3.6m、轮径 0.4m、整车单一碰撞盒、极速 200km/h |
 | 满舵转弯半径 | 11.1m/s→6.5m；14.6→7.5m；16.6→8.2m（12m 路宽 90° 弯可达，回归见 `tests/crossing.spec.ts`） |
