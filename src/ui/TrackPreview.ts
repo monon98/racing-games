@@ -4,6 +4,7 @@ import { CAR } from '../config';
 import { buildCar } from '../car/createCar';
 import { CHASSIS_SPAWN_HEIGHT } from '../physics/vehicle';
 import type { BuiltTrack } from '../track/generator';
+import { disposeObject3D } from '../render/dispose';
 import { applyColorPipeline, bakeEnvironment, createSkyDome, createSunFollower, type SunFollower } from '../render/lighting';
 
 export interface TrackPreviewOptions {
@@ -21,7 +22,8 @@ export class TrackPreview {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
-  private readonly clock = new THREE.Clock();
+  /** 上一帧时间戳（performance.now()）；null 表示首帧，dt 取 0 */
+  private lastFrameAt: number | null = null;
   private track: BuiltTrack;
   private carColor: string;
   private carGroup: THREE.Group | null = null;
@@ -80,9 +82,12 @@ export class TrackPreview {
   }
 
   setTrack(track: BuiltTrack): void {
-    this.scene.remove(this.track.group);
+    if (this.track.group !== track.group) {
+      this.scene.remove(this.track.group);
+      disposeObject3D(this.track.group);
+      this.scene.add(track.group);
+    }
     this.track = track;
-    this.scene.add(this.track.group);
     this.rebuildCar();
     this.frameCamera();
     if (this.controls) {
@@ -111,6 +116,7 @@ export class TrackPreview {
   private rebuildCar(): void {
     if (this.carGroup) {
       this.scene.remove(this.carGroup);
+      disposeObject3D(this.carGroup);
     }
     const car = buildCar(this.carColor);
     this.carGroup = car.group;
@@ -181,7 +187,10 @@ export class TrackPreview {
   }
 
   private tick(): void {
-    const dt = Math.min(0.05, this.clock.getDelta());
+    const now = performance.now();
+    const rawDt = this.lastFrameAt === null ? 0 : (now - this.lastFrameAt) / 1000;
+    this.lastFrameAt = now;
+    const dt = Math.min(0.05, Math.max(0, rawDt));
     if (this.controls) {
       this.controls.update();
     } else {
@@ -204,6 +213,7 @@ export class TrackPreview {
     this.renderer.setAnimationLoop(null);
     window.removeEventListener('resize', this.onResize);
     this.sunFollower.dispose();
+    disposeObject3D(this.scene);
     this.scene.environment?.dispose();
     this.scene.environment = null;
     this.renderer.dispose();

@@ -25,10 +25,6 @@
 
 - [ ] [未完成] **性能与架构剩余项**（原 known-issues #5）：仍为单线程 WebGL；复杂赛道地形 Trimesh 是剩余主要物理开销（Node 实测复杂赛道 5.55ms/step，其中地形基线 4.27ms）；LOD 暂缓（当前总三角形 <40k、合批后 draw call 约 20~30 级别，触发条件：总三角形 >150k 或合批后 draw call >300、需移动端支持或导入高模资产）；UI 无 i18n。
 
-## 工程维护
-
-- [ ] [未完成] **THREE.Clock 弃用告警可选清理**：`src/game/Game.ts` 与 `src/ui/TrackPreview.ts` 仍使用 `THREE.Clock`，后续 three 版本可能告警/移除，属可选清理项（2026-10-28 附注）。改进方向：迁移到自维护计时或 three 新推荐写法，迁移时注意暂停/恢复语义不变。
-
 ## 已决定不做/已跳过（不是待办，不要再立项）
 
 > 决策依据与日期的权威表在 [requirements.md](requirements.md)「已决定不做」，此处只作状态登记。

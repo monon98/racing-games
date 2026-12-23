@@ -419,6 +419,17 @@
 - **LOD 结论**：当前总三角形 2~4 万、合批后 draw call 约 20~30 级别，LOD 收益接近零；触发条件定为总三角形 >150k、合批后 draw call >300、移动端支持或导入高模资产。
 - **门禁**：`pnpm typecheck` / 60 用例（9 spec）/ `pnpm build` 全绿。浏览器人工验收仍按 2026-10-28 用户决定跳过，不作为阻塞项。
 
+## 2026-12-23 第一批 P0 体验稳定性优化（计时 / 失焦暂停 / 资源释放 / 结算反馈 / 存档容错）
+
+- 背景：用户选定并批准第一批 P0 体验优化计划（目标：暂停/切后台计时不准、页面切换资源泄漏、结算缺少反馈、本地存档异常时页面空白）。
+- 计时：新增 `src/game/raceClock.ts`（`advanceRaceClock` / `finalLapTimeMs`）；Game 移除 `THREE.Clock` 与 `performance.now() - startTime` 绝对差，改为按帧累计的运行时钟（首帧 dt=0、帧间隔上限 0.05s、暂停/结算/失焦冻结）；TrackPreview 同步改为自维护帧时间；`shortcomings.md` 的 THREE.Clock 清理项关闭。
+- 失焦暂停：Game 监听 `window.blur` 与 `document.visibilitychange`，失焦/页签隐藏自动暂停并清空按键（防 Alt-Tab 卡键）；空格与失焦共用 `setPaused`，同步暂停遮罩与音频；回前台保持暂停，空格恢复。
+- 资源释放：新增 `src/render/dispose.ts`（`disposeObject3D`）按 geometry / material / texture 去重释放；Game.dispose、TrackPreview.dispose、TrackPreview.setTrack（切赛道）与 rebuildCar（换车色）均调用，避免重复进入游戏、切换赛道、改色累积泄漏。
+- 结算与排行榜反馈：`src/storage/leaderboard.ts` 的 `mergeLeaderboard` 纯函数负责排序/截断/名次/新纪录判定（同成绩旧记录在前、名次截断前按 1 起算、首个成绩不算新纪录）；`addLeaderboardEntry` 返回 `LeaderboardUpdate`；Game 等待写入完成后显示结算，HUD 展示名次、「新纪录！」/「首个成绩」/「个人最佳 mm:ss.cc」/「成绩保存失败」，写入失败仍展示成绩。
+- 存档容错：StartPage.refreshTrack 读库/生成/写库失败时回落内置首个预设的内存临时赛道（不写库）并提示；排行榜读取失败单独提示；`applyTrack` 写库失败保留当前赛道并回退预设下拉；导入写库失败保留当前赛道；重新生成异常提示失败。
+- 文档同步：requirements 增补「计时、暂停与结算反馈」规则；progress 登记本批；shortcomings 移除 THREE.Clock 项；tech-stack / README 刷新规模与包体数字。
+- 验证（2026-12-23）：`pnpm typecheck` 通过；`pnpm test` 12 spec / 69 用例全绿（新增 race-clock 3、leaderboard 4、dispose 2）；`pnpm build` 通过（index 63.29KB / gzip 22.20KB，vendor-three 665.70KB，vendor-cannon 99.04KB，CSS 7.57KB）。沙箱内 vite 配置加载触发 `net use` spawn EPERM，放宽权限后复跑（与 tech-stack 既有环境备注一致）。
+
 ## 附录：简历要点与面试讲述素材（2026-12-14 由 resume-highlights.md 迁入）
 
 > 原 `docs/resume-highlights.md` 于 2026-12-14 文档整理时并入本附录：重复的技术栈/不足内容已分别归入 [tech-stack.md](tech-stack.md) 与 [shortcomings.md](shortcomings.md)，本附录只保留该文件独有的叙事素材。下方量化数字为迁入时按 2026-12-14 实测刷新的快照，现行值仍以 [tech-stack.md](tech-stack.md) 为准。

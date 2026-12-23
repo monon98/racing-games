@@ -1,7 +1,7 @@
 # 技术栈与架构
 
 > 本文件是**技术实现与架构的唯一权威**：选型、模块地图、关键流程、量化指标与陷阱都写在这里。
-> 需求与现行规则见 [requirements.md](requirements.md)，状态与待办见 [progress.md](progress.md)。量化数字为 2026-12-14 实测（`pnpm test` / `pnpm build`），变化时须以当次实测刷新并注明日期。
+> 需求与现行规则见 [requirements.md](requirements.md)，状态与待办见 [progress.md](progress.md)。量化数字为 2026-12-23 实测（`pnpm test` / `pnpm build`），变化时须以当次实测刷新并注明日期。
 
 ## 选型
 
@@ -16,7 +16,7 @@
 | 赛道格式 | GLTF 2.0（.glb 导出；.glb/.gltf 导入） | 中心线等赛道数据写入 userData/extras 随 GLB 单文件往返 |
 | 小地图 | 2D Canvas | 俯视投影绘制赛道轮廓+车辆，比第二视角 3D 渲染更轻、更清晰 |
 | 路由 | hash 路由 | `#/start` / `#/game` / `#/preview`，无需服务器配置，静态部署即可 |
-| 测试 | vitest | 9 个 spec（track/physics/gltf/rules/barrier-collision/barrier-respawn/lighting/steer-feel/crossing）+ helpers，共 60 个用例；`pnpm test` 全量，`pnpm test:track/physics/gltf/rules` 针对性运行 |
+| 测试 | vitest | 12 个 spec（track/physics/gltf/rules/barrier-collision/barrier-respawn/lighting/steer-feel/crossing/race-clock/leaderboard/dispose）+ helpers，共 69 个用例；`pnpm test` 全量，`pnpm test:track/physics/gltf/rules` 针对性运行 |
 | 音效 | WebAudio 纯合成 | 零音频素材依赖：引擎声双锯齿失谐随速度变调、碰撞带通噪声、漂移啸叫；AudioContext 在用户手势内初始化，暂停/结算静音 |
 | 渲染 | three.js ACES + PMREM + 纹素对齐阴影 | 统一管线 `src/render/lighting.ts`（Game/预览页共用）：天空渐变穹顶与环境反射、太阳焦点吸附阴影纹素网格消除移车抖动；rolldown `advancedChunks` 拆 vendor 包 |
 
@@ -30,7 +30,7 @@ flowchart LR
         P[预览页 #/preview]
     end
     subgraph Game["游戏主循环 src/game/"]
-        GM["Game<br/>时钟/相机/HUD 驱动"]
+        GM["Game<br/>运行时钟/相机/HUD 驱动"]
         LAP[lapProgress 单圈进度]
         PEN[penalties 重生惩罚]
         WW[wrongWay 逆行判定]
@@ -83,13 +83,16 @@ flowchart LR
 | `src/track/noise.ts` | 地形值噪声 |
 | `src/car/createCar.ts` | 唯一汽车模型函数，仅颜色参数区分（车身 + 四轮，1.7×1.2×3.6m） |
 | `src/physics/vehicle.ts` | cannon-es RaycastVehicle：整车单一碰撞盒、四驱、梯形转向跟踪、碰撞回弹、翻车/脱轨检测、`addGround()` |
-| `src/game/Game.ts` | 游戏主循环：固定步进、相机、HUD、键盘、结算触发 |
+| `src/game/Game.ts` | 游戏主循环：固定步进、运行时钟（`lastFrameAt` + `elapsedMs`）、相机、HUD、键盘、失焦暂停、结算触发与结果展示 |
 | `src/game/lapProgress.ts` | 单圈进度纯函数（冲线判定） |
 | `src/game/penalties.ts` | 重生惩罚纯函数（时间 + 距离，含 10m 下限） |
+| `src/game/raceClock.ts` | 运行时钟与单圈成绩折算纯函数（暂停/结算冻结；`finalLapTimeMs`） |
 | `src/game/wrongWay.ts` | 逆行判定纯函数 |
 | `src/render/lighting.ts` | 统一光影管线：ACES + 曝光 0.85、天空穹顶、PMREM 环境、纹素对齐太阳焦点（Game 与 TrackPreview 共用） |
+| `src/render/dispose.ts` | 场景子树资源释放：几何/材质/贴图去重 dispose（Game 与 TrackPreview 共用） |
 | `src/audio/engine.ts` | WebAudio 纯合成音效 |
-| `src/storage/db.ts` | 原生 IndexedDB 包装：`replaceActiveTrack`（单活动赛道 + 清榜）、排行榜读写 |
+| `src/storage/db.ts` | 原生 IndexedDB 包装：`replaceActiveTrack`（单活动赛道 + 清榜）、排行榜读写（`addLeaderboardEntry` 返回 `LeaderboardUpdate`） |
+| `src/storage/leaderboard.ts` | 排行榜合并纯函数 `mergeLeaderboard`（升序、同成绩旧记录在前、截断前算名次、新纪录判定） |
 | `src/storage/settings.ts` | localStorage：玩家名/颜色/模式/静音偏好 |
 | `src/ui/hud.ts` / `src/ui/minimap.ts` / `src/ui/confirmDialog.ts` / `src/ui/TrackPreview.ts` | HUD、小地图（静态底图缓存）、自定义确认框、启动页背景/自由预览 |
 | `src/pages/` | 启动页 / 游戏页 / 预览页 |
@@ -139,7 +142,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    A[Game 主循环<br/>THREE.Clock 累计 dt] --> B{固定步进<br/>1/60s，最多 3 子步}
+    A[Game 主循环<br/>performance.now 帧间隔 + 运行时钟累计 dt] --> B{固定步进<br/>1/60s，最多 3 子步}
     B --> C[输入处理：油门缓入/刹车偏置/梯形转向]
     C --> D[RaycastVehicle 悬挂步进<br/>四驱力 + 倒车钳速]
     D --> E[world.step 推进刚体]
@@ -166,15 +169,17 @@ flowchart TD
     G[玩家名/颜色/模式/静音] --> H[("localStorage")]
 ```
 
+要点：启动页读取/生成/写库失败时，先回退内置首个预设（极光环道）在内存中构建的临时赛道（不写 IndexedDB）并提示「本地存档不可用，本次使用临时赛道」；切换预设/导入写库失败保留当前赛道并回退下拉。结算时 Game 等待 `addLeaderboardEntry` 返回的合并结果再显示名次/新纪录/保存状态，写入失败仍展示成绩并提示「成绩保存失败」（详见 [requirements.md](requirements.md)）。
+
 ## 量化指标（实测快照）
 
-实测日期 2026-12-14（沙箱内 vite 子进程 spawn EPERM 属环境权限问题，提升权限后重跑通过）：
+实测日期 2026-12-23（沙箱内 vite 子进程 spawn EPERM 属环境权限问题，提升权限后重跑通过）：
 
 | 指标 | 数值 |
 | --- | --- |
-| 测试 | 9 个 spec、60 个用例全过（`pnpm test`）；`pnpm typecheck` 通过 |
-| 源码/测试规模 | `src/` TS 文件 29 个共 4,131 行；`tests/` 共 1,482 行（含 helpers） |
-| 主入口包体 | `index-*.js` 60.21KB（gzip 21.10KB）；`vendor-three` 666.31KB（gzip 169.05KB）；`vendor-cannon` 99.04KB（gzip 28.67KB） |
+| 测试 | 12 个 spec、69 个用例全过（`pnpm test`）；`pnpm typecheck` 通过 |
+| 源码/测试规模 | `src/` TS 文件 32 个共 4,020 行；`tests/` 13 个文件共 1,536 行（含 helpers） |
+| 主入口包体 | `index-*.js` 63.29KB（gzip 22.20KB）；`vendor-three` 665.70KB（gzip 168.83KB）；`vendor-cannon` 99.04KB（gzip 28.67KB）；CSS 7.57KB（gzip 2.16KB） |
 | 预设赛道 | 极光环道 1.8km（默认）/ 落日余晖 1.8km / 回旋花廊 1.4km |
 | 车辆规格 | 1.7×1.2×3.6m、轮径 0.4m、整车单一碰撞盒、极速 200km/h |
 | 满舵转弯半径 | 11.1m/s→6.5m；14.6→7.5m；16.6→8.2m（12m 路宽 90° 弯可达，回归见 `tests/crossing.spec.ts`） |

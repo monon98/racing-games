@@ -12,6 +12,16 @@ export interface HudResult {
   lapTimeMs: number;
   timePenaltyMs: number;
   distancePenaltyM: number;
+  /** 排行榜是否写入成功 */
+  saved: boolean;
+  /** 合并后完整榜单中的名次（1 起；未保存时为 0） */
+  rank: number;
+  /** 当前榜单人数（上限 LEADERBOARD_SIZE）；未保存时为 0 */
+  total: number;
+  /** 是否刷新个人最好成绩（首个成绩不算） */
+  isNewBest: boolean;
+  /** 本次之前的榜内最好成绩；首个成绩时为空 */
+  previousBestMs?: number;
 }
 
 export interface HudRefs {
@@ -49,6 +59,8 @@ export function createHUD(container: HTMLElement): HudRefs {
         <div class="overlay-box">
           <h2>单圈完成</h2>
           <p class="result-time" id="result-time">00:00.00</p>
+          <p id="result-rank" class="result-rank"></p>
+          <p id="result-best" class="result-best"></p>
           <p id="result-penalty" class="result-penalty"></p>
           <div class="overlay-actions">
             <button id="result-restart" class="btn">再来一局</button>
@@ -71,6 +83,8 @@ export function createHUD(container: HTMLElement): HudRefs {
   const backBtn = container.querySelector<HTMLButtonElement>('#hud-back')!;
   const audioBtn = container.querySelector<HTMLButtonElement>('#hud-audio')!;
   const resultTimeEl = container.querySelector<HTMLElement>('#result-time')!;
+  const resultRankEl = container.querySelector<HTMLElement>('#result-rank')!;
+  const resultBestEl = container.querySelector<HTMLElement>('#result-best')!;
   const resultPenaltyEl = container.querySelector<HTMLElement>('#result-penalty')!;
 
   let backCb: (() => void) | null = null;
@@ -101,6 +115,27 @@ export function createHUD(container: HTMLElement): HudRefs {
     },
     showResult(result) {
       resultTimeEl.textContent = fmtTime(result.lapTimeMs);
+      if (!result.saved) {
+        resultRankEl.textContent = '成绩保存失败';
+        resultBestEl.textContent = '';
+        resultBestEl.classList.add('hidden');
+      } else {
+        const inBoard = result.rank <= result.total;
+        resultRankEl.textContent = inBoard ? `第 ${result.rank} 名` : `未进入前 ${result.total} 名`;
+        if (result.isNewBest) {
+          resultBestEl.textContent = '新纪录！';
+          resultBestEl.classList.remove('hidden');
+          resultBestEl.classList.add('is-record');
+        } else if (result.previousBestMs === undefined) {
+          resultBestEl.textContent = '首个成绩';
+          resultBestEl.classList.remove('hidden');
+          resultBestEl.classList.remove('is-record');
+        } else {
+          resultBestEl.textContent = `个人最佳 ${fmtTime(result.previousBestMs)}`;
+          resultBestEl.classList.remove('hidden');
+          resultBestEl.classList.remove('is-record');
+        }
+      }
       const parts: string[] = [];
       if (result.timePenaltyMs > 0) parts.push(`时间惩罚 +${(result.timePenaltyMs / 1000).toFixed(1)}s`);
       if (result.distancePenaltyM > 0.5) parts.push(`距离惩罚 -${result.distancePenaltyM.toFixed(1)}m`);

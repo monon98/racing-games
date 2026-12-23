@@ -1,4 +1,5 @@
 import { LEADERBOARD_SIZE } from '../config';
+import { mergeLeaderboard, type LeaderboardUpdate } from './leaderboard';
 import type { LeaderboardEntry, TrackPackage } from '../types';
 
 const DB_NAME = 'racing-game';
@@ -83,16 +84,14 @@ export async function getLeaderboard(trackId: string): Promise<LeaderboardEntry[
   return row ? row.entries : [];
 }
 
-export async function addLeaderboardEntry(entry: LeaderboardEntry): Promise<LeaderboardEntry[]> {
+export async function addLeaderboardEntry(entry: LeaderboardEntry): Promise<LeaderboardUpdate> {
   const db = await getDb();
   const tx = db.transaction(LEADERBOARD, 'readwrite');
   const store = tx.objectStore(LEADERBOARD);
   const row = await request(store.get(entry.trackId));
-  const entries: LeaderboardEntry[] = row ? row.entries : [];
-  entries.push(entry);
-  entries.sort((a, b) => a.lapTimeMs - b.lapTimeMs);
-  const trimmed = entries.slice(0, LEADERBOARD_SIZE);
-  store.put({ trackId: entry.trackId, entries: trimmed });
+  const existing: LeaderboardEntry[] = row ? row.entries : [];
+  const update = mergeLeaderboard(existing, entry, LEADERBOARD_SIZE);
+  store.put({ trackId: entry.trackId, entries: update.entries });
   await transactionDone(tx);
-  return trimmed;
+  return update;
 }

@@ -581,6 +581,23 @@ select {
   font-variant-numeric: tabular-nums;
 }
 
+.result-rank {
+  margin: 0 0 2px;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.result-best {
+  min-height: 20px;
+  margin: 0 0 2px;
+}
+
+.result-best.is-record {
+  color: #ffd54a;
+  font-weight: 700;
+}
+
 .result-penalty {
   min-height: 20px;
   margin-bottom: 20px;

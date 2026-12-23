@@ -6,7 +6,7 @@
 - `TrackPackage = { meta, centerline: Point3[], glb: Blob | null }`；单活动赛道约束。
 - `replaceActiveTrack`：覆盖活动赛道并删除旧 trackId 的排行榜（重新生成/切预设/导入即清榜）。
 - 预设赛道为**代码文件定义**（`src/track/presets.ts`），不走数据库存储。
-- `addLeaderboardEntry`：按 `lapTimeMs` 升序、截取前 10。
+- `addLeaderboardEntry`：调用 `src/storage/leaderboard.ts` 的 `mergeLeaderboard` 按 `lapTimeMs` 升序、截取前 10，返回 `{entries, rank, previousBestMs?, isNewBest}`（同成绩旧记录在前、名次截断前按 1 起算、首个成绩不算新纪录）。
 
 ## localStorage（`src/storage/settings.ts`）
 - 玩家名 `racing.playerName`（默认“玩家 + 5 位随机字母数字”）、颜色 `racing.carColor`、模式 `racing.trackMode`（`preset`/`simple`/`complex`，**默认 preset**）、预设选择 `racing.trackPreset`（仅内置 `PRESET_TRACKS` ID，非法回落第一个）。

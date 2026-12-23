@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { AudioSystem } from '../audio/engine';
 import { buildCar, type CarVisual } from '../car/createCar';
 import {
-  DISTANCE_PENALTY_SEC_PER_M,
   FLIP_ANGLE_DEG,
   FLIP_HOLD_MS,
   OFFTRACK_HOLD_MS,
@@ -12,6 +11,7 @@ import {
   WRONG_WAY_HOLD_MS,
 } from '../config';
 import { CarPhysics, CHASSIS_SPAWN_HEIGHT, type VehicleInput } from '../physics/vehicle';
+import { disposeObject3D } from '../render/dispose';
 import { SKY_HORIZON, applyColorPipeline, bakeEnvironment, createSkyDome, createSunFollower, type SunFollower } from '../render/lighting';
 import { addLeaderboardEntry } from '../storage/db';
 import { findSafeSpawnIndex, type BuiltTrack } from '../track/generator';
@@ -19,6 +19,7 @@ import { createHUD, type HudRefs } from '../ui/hud';
 import { createMinimapRenderer, type MinimapRenderer } from '../ui/minimap';
 import { updateLapProgress } from './lapProgress';
 import { respawnDistancePenaltyM } from './penalties';
+import { advanceRaceClock, finalLapTimeMs } from './raceClock';
 import { isWrongWay } from './wrongWay';
 
 export interface GameOptions {
@@ -35,7 +36,6 @@ export class Game {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly sunFollower: SunFollower;
   private readonly sunFocus = new THREE.Vector3();
-  private readonly clock = new THREE.Clock();
   private readonly track: BuiltTrack;
   private readonly car: CarVisual;
   private readonly physics: CarPhysics;
@@ -47,7 +47,11 @@ export class Game {
   private readonly keys = new Set<string>();
   private paused = false;
   private finished = false;
-  private readonly startTime = performance.now();
+  private disposed = false;
+  /** 上一帧时间戳（performance.now()）；null 表示首帧，dt 取 0 */
+  private lastFrameAt: number | null = null;
+  /** 运行中的单圈计时（不含惩罚）；暂停/结算/失焦时冻结 */
+  private elapsedMs = 0;
   private timePenaltyMs = 0;
   private distancePenaltyM = 0;
   private flips = 0;
@@ -62,6 +66,8 @@ export class Game {
   private readonly onKeyDown: (e: KeyboardEvent) => void;
   private readonly onKeyUp: (e: KeyboardEvent) => void;
   private readonly onResize: () => void;
+  private readonly onBlur: () => void;
+  private readonly onVisibilityChange: () => void;
 
   constructor(container: HTMLElement, track: BuiltTrack, opts: GameOptions) {
     this.container = container;
@@ -151,9 +157,7 @@ export class Game {
       if (e.code === 'Space') {
         e.preventDefault();
         if (!this.finished) {
-          this.paused = !this.paused;
-          this.hud.showPause(this.paused);
-          this.audio.setPaused(this.paused);
+          this.setPaused(!this.paused);
         }
         return;
       }
@@ -166,13 +170,33 @@ export class Game {
       this.keys.delete(e.code);
     };
     this.onResize = () => this.resize();
+    this.onBlur = () => this.autoPause();
+    this.onVisibilityChange = () => {
+      if (document.hidden) this.autoPause();
+    };
 
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('resize', this.onResize);
+    window.addEventListener('blur', this.onBlur);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
     this.resize();
 
     this.renderer.setAnimationLoop(() => this.tick());
+  }
+
+  /** 暂停/恢复的唯一入口：同步物理冻结、暂停遮罩与音频 */
+  private setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    this.hud.showPause(paused);
+    this.audio.setPaused(paused);
+  }
+
+  /** 失焦/切到后台：清空按键（避免 Alt-Tab 卡键）并自动暂停；回到前台后保持暂停，由空格恢复 */
+  private autoPause(): void {
+    this.keys.clear();
+    if (!this.finished) this.setPaused(true);
   }
 
   private resize(): void {
@@ -201,11 +225,16 @@ export class Game {
   }
 
   private tick(): void {
-    const dt = Math.min(0.05, this.clock.getDelta());
+    const now = performance.now();
+    const rawDt = this.lastFrameAt === null ? 0 : (now - this.lastFrameAt) / 1000;
+    this.lastFrameAt = now;
+    const dt = Math.min(0.05, Math.max(0, rawDt));
     this.shake = Math.max(0, this.shake - dt * 1.2);
+    const running = !this.paused && !this.finished;
+    this.elapsedMs = advanceRaceClock(this.elapsedMs, dt * 1000, running);
     let state: ReturnType<CarPhysics['getState']>;
 
-    if (!this.paused && !this.finished) {
+    if (running) {
       const input = this.computeInput(this.physics.getState());
       this.physics.update(input, dt);
       state = this.physics.getState();
@@ -223,7 +252,7 @@ export class Game {
     this.updateCamera(dt, state);
     this.hud.update({
       speedKmh: state.absoluteSpeed * 3.6,
-      elapsedMs: performance.now() - this.startTime,
+      elapsedMs: this.elapsedMs,
       timePenaltyMs: this.timePenaltyMs,
       distancePenaltyM: this.distancePenaltyM,
       drift: this.physics.getDrifting(),
@@ -350,20 +379,45 @@ export class Game {
   private finish(): void {
     if (this.finished) return;
     this.finished = true;
-    const elapsed = performance.now() - this.startTime;
-    const lapTimeMs =
-      elapsed + this.timePenaltyMs + this.distancePenaltyM * DISTANCE_PENALTY_SEC_PER_M * 1000;
+    const lapTimeMs = finalLapTimeMs(this.elapsedMs, this.timePenaltyMs, this.distancePenaltyM);
+    const timePenaltyMs = this.timePenaltyMs;
+    const distancePenaltyM = this.distancePenaltyM;
+    this.audio.setPaused(true);
     void addLeaderboardEntry({
       trackId: this.track.meta.id,
       playerName: this.opts.playerName,
       lapTimeMs,
-      timePenaltyMs: this.timePenaltyMs,
-      distancePenaltyM: this.distancePenaltyM,
+      timePenaltyMs,
+      distancePenaltyM,
       flips: this.flips,
       date: Date.now(),
-    });
-    this.hud.showResult({ lapTimeMs, timePenaltyMs: this.timePenaltyMs, distancePenaltyM: this.distancePenaltyM });
-    this.audio.setPaused(true);
+    })
+      .then((update) => {
+        if (this.disposed) return;
+        this.hud.showResult({
+          lapTimeMs,
+          timePenaltyMs,
+          distancePenaltyM,
+          saved: true,
+          rank: update.rank,
+          total: update.entries.length,
+          isNewBest: update.isNewBest,
+          previousBestMs: update.previousBestMs,
+        });
+      })
+      .catch(() => {
+        if (this.disposed) return;
+        // 写入失败（如 IndexedDB 不可用）：仍展示成绩，明确提示未保存
+        this.hud.showResult({
+          lapTimeMs,
+          timePenaltyMs,
+          distancePenaltyM,
+          saved: false,
+          rank: 0,
+          total: 0,
+          isNewBest: false,
+        });
+      });
   }
 
   private updateCamera(dt: number, state: ReturnType<CarPhysics['getState']>): void {
@@ -381,13 +435,17 @@ export class Game {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.renderer.setAnimationLoop(null);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('blur', this.onBlur);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.physics.dispose();
     this.audio.dispose();
     this.sunFollower.dispose();
+    disposeObject3D(this.scene);
     this.scene.environment?.dispose();
     this.scene.environment = null;
     this.renderer.dispose();

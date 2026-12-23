@@ -21,6 +21,7 @@
 - **音效**：WebAudio 纯合成（零音频素材）——引擎声随速度变调、碰撞闷响、漂移啸叫；HUD 静音按钮，偏好存 localStorage。
 - **光影**：Game 与预览页共用渲染管线——ACES 色调映射、天空渐变穹顶、PMREM 环境反射、太阳阴影纹素对齐（移车零抖动）。
 - **数据**：IndexedDB 持久化赛道与排行榜（单活动赛道）；GLB 导出 / `.glb`、`.gltf` 导入；玩家名/颜色/模式与静音偏好存 localStorage。
+- **计时与结算**：暂停/失焦/后台冻结计时并自动清键暂停；结算展示名次、新纪录/个人最佳与保存状态；本地存档不可用时启动页回退内置预设的临时赛道。
 - **部署**：内置 GitHub Pages 工作流。
 
 ## 技术栈
@@ -33,20 +34,20 @@
 | 物理 | cannon-es 0.20（RaycastVehicle 四轮悬架车辆） |
 | 音效 | WebAudio 纯合成（零音频素材） |
 | 存储 | IndexedDB（赛道包 + 排行榜）· localStorage（玩家名/颜色/模式/静音） |
-| 测试 | Vitest 4（9 个 spec、60 个用例） |
+| 测试 | Vitest 4（12 个 spec、69 个用例） |
 | 部署 | GitHub Actions → GitHub Pages |
 | 许可证 | [MIT](LICENSE) |
 
-## 规模快照（2026-12-14 实测）
+## 规模快照（2026-12-23 实测）
 
 | 指标 | 数值 |
 | --- | --- |
-| 源码 | `src/` 29 个 TS 文件、约 4,131 行 |
-| 测试 | `tests/` 9 个 spec、60 个用例、约 1,482 行 |
+| 源码 | `src/` 32 个 TS 文件、约 4,020 行 |
+| 测试 | `tests/` 12 个 spec、69 个用例、约 1,536 行 |
 | 预设赛道 | 3 条（极光环道 1.8km 默认 / 落日余晖 1.8km / 回旋花廊 1.4km） |
-| 主入口包体 | 约 60KB（gzip 约 21KB）；three / cannon-es 各自独立 vendor 包缓存 |
+| 主入口包体 | 约 63KB（gzip 约 22KB）；three / cannon-es 各自独立 vendor 包缓存 |
 | 文档 | `docs/` 共 6 篇（索引、需求规则、技术架构、进度、不足与改进、决策记录） |
-| 提交 | 61 次（自 2026-08-11） |
+| 提交 | 62 次（自 2026-08-11） |
 
 ## 快速开始
 
@@ -54,7 +55,7 @@
 pnpm install
 pnpm dev        # 开发服务器
 pnpm typecheck  # 类型检查
-pnpm test       # vitest 全量（9 个 spec、60 个用例）
+pnpm test       # vitest 全量（12 个 spec、69 个用例）
 pnpm build      # 生产构建到 dist/
 pnpm preview    # 预览生产构建
 ```
@@ -69,7 +70,7 @@ pnpm preview    # 预览生产构建
 | `pnpm build` | 生产构建到 `dist/` |
 | `pnpm preview` | 预览生产构建 |
 | `pnpm typecheck` | TypeScript 类型检查（`tsc --noEmit`） |
-| `pnpm test` | Vitest 全量测试（9 个 spec、60 个用例） |
+| `pnpm test` | Vitest 全量测试（12 个 spec、69 个用例） |
 | `pnpm test:track` / `test:physics` / `test:gltf` / `test:rules` | 按主题单独运行测试 |
 | `pnpm test:watch` | Vitest 监听模式 |
 

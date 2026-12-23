@@ -9,7 +9,7 @@ import { downloadBlob, exportTrackToBlob, importTrackFromFile } from '../track/g
 import type { BuiltTrack } from '../track/generator';
 import { TrackPreview } from '../ui/TrackPreview';
 import { showConfirmDialog } from '../ui/confirmDialog';
-import type { TrackMode, TrackPackage } from '../types';
+import type { LeaderboardEntry, TrackMode, TrackPackage } from '../types';
 import { fmtTime } from '../utils/format';
 import { randomPlayerName, randomSeed } from '../utils/random';
 
@@ -123,6 +123,25 @@ export function mountStartPage(root: HTMLElement): () => void {
     };
   }
 
+  /** 本地存档不可用时的临时赛道：内置首个预设，在内存中构建，不写入 IndexedDB */
+  function buildFallbackTrack(): { pkg: TrackPackage; built: BuiltTrack } {
+    const preset = PRESET_TRACKS[0];
+    const meta = {
+      id: crypto.randomUUID(),
+      mode: 'preset' as const,
+      presetId: preset.id,
+      seed: preset.seed,
+      createdAt: Date.now(),
+      version: TRACK_VERSION,
+    };
+    const points = generateCenterlinePoints(meta);
+    const built = buildTrack(meta, points);
+    return {
+      pkg: { meta, centerline: points.map((p) => ({ x: p.x, y: p.y, z: p.z })), glb: null },
+      built,
+    };
+  }
+
   /** 本地 GLB 预设清单（public/presets/，可为空） */
   let localPresets: LocalPresetInfo[] = [];
 
@@ -151,18 +170,38 @@ export function mountStartPage(root: HTMLElement): () => void {
   }
 
   async function refreshTrack(): Promise<void> {
-    current = (await loadActiveTrack()) ?? null;
-    if (!current) {
-      const settings = loadSettings();
-      current = await createNewTrack(settings.trackMode, settings.trackPresetId);
-      await replaceActiveTrack(current);
+    localPresets = [];
+    try {
+      localPresets = await listLocalPresets();
+    } catch {
+      // 本地预设清单读取失败不阻塞页面
     }
-    localPresets = await listLocalPresets();
+
+    let built: BuiltTrack | null = null;
+    let temporary = false;
+    try {
+      current = (await loadActiveTrack()) ?? null;
+      if (!current) {
+        const settings = loadSettings();
+        current = await createNewTrack(settings.trackMode, settings.trackPresetId);
+        await replaceActiveTrack(current);
+      }
+      built = buildTrack(current.meta, current.centerline.map((p) => new THREE.Vector3(p.x, p.y, p.z)));
+    } catch {
+      temporary = true;
+    }
+    if (temporary || !built || !current) {
+      const fallback = buildFallbackTrack();
+      current = fallback.pkg;
+      built = fallback.built;
+      temporary = true;
+    }
+    currentBuilt = built;
     syncPresetSelect();
-    currentBuilt = buildTrack(current.meta, current.centerline.map((p) => new THREE.Vector3(p.x, p.y, p.z)));
     ensurePreview();
     renderTrackInfo();
     await renderLeaderboard();
+    if (temporary) toast('本地存档不可用，本次使用临时赛道');
   }
 
   function ensurePreview(): void {
@@ -201,7 +240,13 @@ export function mountStartPage(root: HTMLElement): () => void {
       leaderboardEl.textContent = '暂无赛道';
       return;
     }
-    const entries = await getLeaderboard(current.meta.id);
+    let entries: LeaderboardEntry[];
+    try {
+      entries = await getLeaderboard(current.meta.id);
+    } catch {
+      leaderboardEl.textContent = '本地存档不可用，排行榜暂时无法读取';
+      return;
+    }
     if (entries.length === 0) {
       leaderboardEl.innerHTML = '<p class="empty">暂无记录，快去跑一圈吧</p>';
       return;
@@ -230,19 +275,25 @@ export function mountStartPage(root: HTMLElement): () => void {
   }
 
   /** 通用激活流程：分配新 id → 覆盖活动赛道 → 刷新页面 UI（清榜语义） */
-  async function applyTrack(raw: TrackPackage, trackDesc: string): Promise<void> {
+  async function applyTrack(raw: TrackPackage, trackDesc: string): Promise<boolean> {
     const pkg: TrackPackage = {
       meta: { ...raw.meta, id: crypto.randomUUID(), createdAt: Date.now() },
       centerline: raw.centerline,
       glb: raw.glb,
     };
-    await replaceActiveTrack(pkg);
+    try {
+      await replaceActiveTrack(pkg);
+    } catch {
+      toast('保存赛道失败：本地存档不可用，已保留当前赛道');
+      return false;
+    }
     current = pkg;
     currentBuilt = buildTrack(pkg.meta, pkg.centerline.map((p) => new THREE.Vector3(p.x, p.y, p.z)));
     ensurePreview();
     renderTrackInfo();
     await renderLeaderboard();
     toast(`已切换到${trackDesc}，排行榜已清除`);
+    return true;
   }
 
   /** 描述目标赛道（预设 / 本地预设 / 自定义） */
@@ -254,6 +305,13 @@ export function mountStartPage(root: HTMLElement): () => void {
       : preset
         ? `预设赛道「${preset.name}」`
         : `“${MODE_LABEL[mode]}”模式的自定义赛道`;
+  }
+
+  /** 下拉回退到当前赛道对应的预设，并同步存档 */
+  function rollbackPresetSelect(): void {
+    const back = current?.meta.presetId ?? PRESET_TRACKS[0].id;
+    presetSelect.value = back;
+    saveTrackPreset(back);
   }
 
   /** 激活所选预设：确认清榜后生效（预设立即生效，不走重新生成按钮） */
@@ -271,20 +329,20 @@ export function mountStartPage(root: HTMLElement): () => void {
     });
     if (!ok) {
       // 取消：下拉与存档回退到当前赛道的预设
-      const back = current?.meta.presetId ?? PRESET_TRACKS[0].id;
-      presetSelect.value = back;
-      saveTrackPreset(back);
+      rollbackPresetSelect();
       return;
     }
     try {
       const local = localPresets.find((p) => p.id === presetId);
       // 本地 GLB 预设：从 public/presets 读取并解析；内置预设：控制点生成
-      await applyTrack(local ? await loadLocalPresetTrack(local) : await createNewTrack('preset', presetId), trackDesc);
+      const applied = await applyTrack(
+        local ? await loadLocalPresetTrack(local) : await createNewTrack('preset', presetId),
+        trackDesc,
+      );
+      if (!applied) rollbackPresetSelect();
     } catch {
       toast('本地预设加载失败，请确认 public/presets 内为本游戏导出的赛道文件');
-      const back = current?.meta.presetId ?? PRESET_TRACKS[0].id;
-      presetSelect.value = back;
-      saveTrackPreset(back);
+      rollbackPresetSelect();
     }
   }
 
@@ -298,7 +356,11 @@ export function mountStartPage(root: HTMLElement): () => void {
       danger: true,
     });
     if (!ok) return;
-    await applyTrack(await createNewTrack(mode), trackDesc);
+    try {
+      await applyTrack(await createNewTrack(mode), trackDesc);
+    } catch {
+      toast('生成赛道失败，请重试');
+    }
   }
 
   function init(): void {
@@ -377,7 +439,12 @@ export function mountStartPage(root: HTMLElement): () => void {
       void (async () => {
         try {
           const pkg = await importTrackFromFile(file);
-          await replaceActiveTrack(pkg);
+          try {
+            await replaceActiveTrack(pkg);
+          } catch {
+            toast('保存赛道失败：本地存档不可用，已保留当前赛道');
+            return;
+          }
           current = pkg;
           currentBuilt = buildTrack(pkg.meta, pkg.centerline.map((p) => new THREE.Vector3(p.x, p.y, p.z)));
           ensurePreview();
@@ -391,7 +458,7 @@ export function mountStartPage(root: HTMLElement): () => void {
     });
   }
 
-  void refreshTrack();
+  void refreshTrack().catch(() => toast('赛道加载失败，请刷新重试'));
   init();
 
   return () => {
