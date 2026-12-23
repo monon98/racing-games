@@ -13,7 +13,8 @@ import {
 import { CarPhysics, CHASSIS_SPAWN_HEIGHT, type VehicleInput } from '../physics/vehicle';
 import { disposeObject3D } from '../render/dispose';
 import { SKY_HORIZON, applyColorPipeline, bakeEnvironment, createSkyDome, createSunFollower, type SunFollower } from '../render/lighting';
-import { addLeaderboardEntry } from '../storage/db';
+import { addLeaderboardEntry, migrateLeaderboard } from '../storage/db';
+import { trackLeaderboardKey } from '../storage/trackKey';
 import { findSafeSpawnIndex, type BuiltTrack } from '../track/generator';
 import { createHUD, type HudRefs } from '../ui/hud';
 import { createMinimapRenderer, type MinimapRenderer } from '../ui/minimap';
@@ -382,16 +383,20 @@ export class Game {
     const lapTimeMs = finalLapTimeMs(this.elapsedMs, this.timePenaltyMs, this.distancePenaltyM);
     const timePenaltyMs = this.timePenaltyMs;
     const distancePenaltyM = this.distancePenaltyM;
+    const leaderboardKey = trackLeaderboardKey(this.track.meta);
     this.audio.setPaused(true);
-    void addLeaderboardEntry({
-      trackId: this.track.meta.id,
-      playerName: this.opts.playerName,
-      lapTimeMs,
-      timePenaltyMs,
-      distancePenaltyM,
-      flips: this.flips,
-      date: Date.now(),
-    })
+    void migrateLeaderboard(this.track.meta.id, leaderboardKey)
+      .then(() =>
+        addLeaderboardEntry({
+          trackId: leaderboardKey,
+          playerName: this.opts.playerName,
+          lapTimeMs,
+          timePenaltyMs,
+          distancePenaltyM,
+          flips: this.flips,
+          date: Date.now(),
+        }),
+      )
       .then((update) => {
         if (this.disposed) return;
         this.hud.showResult({

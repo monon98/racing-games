@@ -12,11 +12,11 @@
 | UI | 原生 TS + DOM | 三个页面（启动/游戏/预览），避免框架依赖；3D 游戏循环不受 React 渲染干扰 |
 | 3D | three.js 0.185（WebGLRenderer） | 需求指定的基础库 |
 | 物理 | cannon-es 0.20 | 纯 JS 刚体物理，内置 RaycastVehicle 悬架车辆；翻车/碰撞足够真实，集成简单 |
-| 持久化 | 原生 IndexedDB（已移除 idb 依赖）+ localStorage | 赛道包（含 GLB Blob）与排行榜存 IndexedDB；玩家名/颜色/模式存 localStorage |
+| 持久化 | 原生 IndexedDB（已移除 idb 依赖）+ localStorage | 赛道包（含 GLB Blob）、赛道库与排行榜存 IndexedDB；玩家名/颜色/模式存 localStorage |
 | 赛道格式 | GLTF 2.0（.glb 导出；.glb/.gltf 导入） | 中心线等赛道数据写入 userData/extras 随 GLB 单文件往返 |
 | 小地图 | 2D Canvas | 俯视投影绘制赛道轮廓+车辆，比第二视角 3D 渲染更轻、更清晰 |
 | 路由 | hash 路由 | `#/start` / `#/game` / `#/preview`，无需服务器配置，静态部署即可 |
-| 测试 | vitest | 12 个 spec（track/physics/gltf/rules/barrier-collision/barrier-respawn/lighting/steer-feel/crossing/race-clock/leaderboard/dispose）+ helpers，共 69 个用例；`pnpm test` 全量，`pnpm test:track/physics/gltf/rules` 针对性运行 |
+| 测试 | vitest | 13 个 spec（track/physics/gltf/rules/barrier-collision/barrier-respawn/lighting/steer-feel/crossing/race-clock/leaderboard/dispose/track-key）+ helpers，共 72 个用例；`pnpm test` 全量，`pnpm test:track/physics/gltf/rules` 针对性运行 |
 | 音效 | WebAudio 纯合成 | 零音频素材依赖：引擎声双锯齿失谐随速度变调、碰撞带通噪声、漂移啸叫；AudioContext 在用户手势内初始化，暂停/结算静音 |
 | 渲染 | three.js ACES + PMREM + 纹素对齐阴影 | 统一管线 `src/render/lighting.ts`（Game/预览页共用）：天空渐变穹顶与环境反射、太阳焦点吸附阴影纹素网格消除移车抖动；rolldown `advancedChunks` 拆 vendor 包 |
 
@@ -50,7 +50,7 @@ flowchart LR
         CAR3["car/createCar 汽车模型"]
         LIGHT["render/lighting 统一光影管线"]
         AU["audio/engine WebAudio 合成"]
-        DB[("storage IndexedDB<br/>赛道包 + 排行榜")]
+        DB[("storage IndexedDB<br/>赛道包 + 赛道库 + 排行榜")]
         LS[("localStorage<br/>玩家名/颜色/模式/静音")]
         MM[ui/minimap 2D 小地图]
     end
@@ -73,7 +73,7 @@ flowchart LR
 | --- | --- |
 | `src/main.ts` | 入口：hash 路由分发到三页 |
 | `src/types.ts` | 公共数据类型（赛道包、元数据等） |
-| `src/config.ts` | 赛道/规则常量唯一入口：车尺寸、路宽系数、弯道加宽、护栏、惩罚、脱轨/翻车/逆行阈值、排行榜上限、默认颜色、赛道版本号 |
+| `src/config.ts` | 赛道/规则常量唯一入口：车尺寸、路宽系数、弯道加宽、护栏、惩罚、脱轨/翻车/逆行阈值、排行榜上限、赛道库上限（`TRACK_LIBRARY_SIZE=30`）、默认颜色、赛道版本号 |
 | `src/physics/vehicle-tuning.ts` | 车辆手感/物理调参唯一入口：时间步、悬挂、驱动/刹车、转向曲线、抓地、碰撞回弹等（2026-11-04 由 `vehicle.ts` 拆出，数值不变） |
 | `src/track/presets.ts` | 三条官方预设固定控制点（`PRESET_TRACKS`）：极光环道（默认，1.8km）、落日余晖（1.8km）、回旋花廊（1.4km）；`presetId` 发布后不可改 |
 | `src/track/generator.ts` | 中心线生成（简单 Catmull-Rom 闭环 / 复杂地形优先采样）、路面/护栏/地面构建（护栏 InstancedMesh + compound 静态体） |
@@ -91,7 +91,8 @@ flowchart LR
 | `src/render/lighting.ts` | 统一光影管线：ACES + 曝光 0.85、天空穹顶、PMREM 环境、纹素对齐太阳焦点（Game 与 TrackPreview 共用） |
 | `src/render/dispose.ts` | 场景子树资源释放：几何/材质/贴图去重 dispose（Game 与 TrackPreview 共用） |
 | `src/audio/engine.ts` | WebAudio 纯合成音效 |
-| `src/storage/db.ts` | 原生 IndexedDB 包装：`replaceActiveTrack`（单活动赛道 + 清榜）、排行榜读写（`addLeaderboardEntry` 返回 `LeaderboardUpdate`） |
+| `src/storage/db.ts` | 原生 IndexedDB 包装（v4）：`replaceActiveTrack`（单活动赛道，不清榜）、排行榜读写（`addLeaderboardEntry` 返回 `LeaderboardUpdate`）、`migrateLeaderboard`（旧 id 榜并入稳定键）、赛道库 `saveLibraryTrack`/`listLibraryTracks`（上限 30 条） |
+| `src/storage/trackKey.ts` | 排行榜稳定赛道键：预设 `preset:<presetId>`；自定义/导入 `custom:<mode>:<seed>:v<version>`（不依赖随机 `meta.id`） |
 | `src/storage/leaderboard.ts` | 排行榜合并纯函数 `mergeLeaderboard`（升序、同成绩旧记录在前、截断前算名次、新纪录判定） |
 | `src/storage/settings.ts` | localStorage：玩家名/颜色/模式/静音偏好 |
 | `src/ui/hud.ts` / `src/ui/minimap.ts` / `src/ui/confirmDialog.ts` / `src/ui/TrackPreview.ts` | HUD、小地图（静态底图缓存）、自定义确认框、启动页背景/自由预览 |
@@ -115,7 +116,7 @@ flowchart TD
     E --> H
     F --> H
     G --> H
-    H --> I[replaceActiveTrack 写 IndexedDB<br/>清旧排行榜]
+    H --> I[replaceActiveTrack 写活动赛道<br/>排行榜按稳定轨道键保留<br/>自定义/导入入赛道库]
 ```
 
 ## GLB 往返
@@ -161,15 +162,17 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A[启动页：生成/切换预设/导入成功] --> B[确认清榜<br/>自定义对话框]
-    B -->|取消| C[回退选择，不写库]
-    B -->|确认| D["replaceActiveTrack<br/>事务：删旧赛道包+旧榜 → 写新包"]
-    D --> E[("IndexedDB：单活动赛道<br/>赛道包 + 排行榜前 10")]
-    E --> F[游戏页开局读取活动赛道]
-    G[玩家名/颜色/模式/静音] --> H[("localStorage")]
+    A[启动页：切换预设/赛道库/重新生成/导入] --> B[生成或读取 TrackPackage]
+    B --> C["replaceActiveTrack 写活动赛道（不再删旧榜）"]
+    C --> D[非预设赛道 saveLibraryTrack 入赛道库<br/>上限 30 条按 savedAt 淘汰]
+    D --> E[("IndexedDB：tracks 活动赛道<br/>library 赛道库 + leaderboard 按稳定键分存前 10")]
+    E --> F[游戏页开局读取活动赛道<br/>结算写入键 trackLeaderboardKey(meta)]
+    G[旧版随机 id 榜 → migrateLeaderboard 并入稳定键]
+    G --> E
+    H[玩家名/颜色/模式/静音] --> I[("localStorage")]
 ```
 
-要点：启动页读取/生成/写库失败时，先回退内置首个预设（极光环道）在内存中构建的临时赛道（不写 IndexedDB）并提示「本地存档不可用，本次使用临时赛道」；切换预设/导入写库失败保留当前赛道并回退下拉。结算时 Game 等待 `addLeaderboardEntry` 返回的合并结果再显示名次/新纪录/保存状态，写入失败仍展示成绩并提示「成绩保存失败」（详见 [requirements.md](requirements.md)）。
+要点：启动页读取/生成/写库失败时，先回退内置首个预设（极光环道）在内存中构建的临时赛道（不写 IndexedDB）并提示「本地存档不可用，本次使用临时赛道」；切换预设/导入写库失败保留当前赛道并回退下拉；赛道库读写失败不阻塞当前赛道。排行榜按稳定赛道身份（`src/storage/trackKey.ts`）长期保留，同一预设/同一种子再次进入共享原榜，旧版按随机 `meta.id` 的当前榜在首次读取或结算时迁移合并到新键。结算时 Game 等待 `addLeaderboardEntry` 返回的合并结果再显示名次/新纪录/保存状态，写入失败仍展示成绩并提示「成绩保存失败」（详见 [requirements.md](requirements.md)）。
 
 ## 量化指标（实测快照）
 
@@ -177,9 +180,9 @@ flowchart TD
 
 | 指标 | 数值 |
 | --- | --- |
-| 测试 | 12 个 spec、69 个用例全过（`pnpm test`）；`pnpm typecheck` 通过 |
-| 源码/测试规模 | `src/` TS 文件 32 个共 4,020 行；`tests/` 13 个文件共 1,536 行（含 helpers） |
-| 主入口包体 | `index-*.js` 63.29KB（gzip 22.20KB）；`vendor-three` 665.70KB（gzip 168.83KB）；`vendor-cannon` 99.04KB（gzip 28.67KB）；CSS 7.57KB（gzip 2.16KB） |
+| 测试 | 13 个 spec、72 个用例全过（`pnpm test`）；`pnpm typecheck` 通过 |
+| 源码/测试规模 | `src/` TS 文件 33 个共 4,506 行；`tests/` 14 个文件共 1,706 行（含 helpers） |
+| 主入口包体 | `index-*.js` 65.18KB（gzip 22.81KB）；`vendor-three` 665.70KB（gzip 168.83KB）；`vendor-cannon` 99.04KB（gzip 28.67KB）；CSS 7.57KB（gzip 2.16KB） |
 | 预设赛道 | 极光环道 1.8km（默认）/ 落日余晖 1.8km / 回旋花廊 1.4km |
 | 车辆规格 | 1.7×1.2×3.6m、轮径 0.4m、整车单一碰撞盒、极速 200km/h |
 | 满舵转弯半径 | 11.1m/s→6.5m；14.6→7.5m；16.6→8.2m（12m 路宽 90° 弯可达，回归见 `tests/crossing.spec.ts`） |

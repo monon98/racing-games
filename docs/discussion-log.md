@@ -430,6 +430,15 @@
 - 文档同步：requirements 增补「计时、暂停与结算反馈」规则；progress 登记本批；shortcomings 移除 THREE.Clock 项；tech-stack / README 刷新规模与包体数字。
 - 验证（2026-12-23）：`pnpm typecheck` 通过；`pnpm test` 12 spec / 69 用例全绿（新增 race-clock 3、leaderboard 4、dispose 2）；`pnpm build` 通过（index 63.29KB / gzip 22.20KB，vendor-three 665.70KB，vendor-cannon 99.04KB，CSS 7.57KB）。沙箱内 vite 配置加载触发 `net use` spawn EPERM，放宽权限后复跑（与 tech-stack 既有环境备注一致）。
 
+## 2026-12-23 第二批 P1 分赛道排行榜保留 + 赛道库（用户“提交代码后继续”）
+
+- 范围决策：按 P0 之后的下一批建议落地“分赛道排行榜长期保留 + 赛道库”，取代 2026-10-22 “切换预设/重新生成/导入即清榜”的旧规则；需求先更新 `docs/requirements.md`。
+- 稳定赛道键：新增 `src/storage/trackKey.ts` 的 `trackLeaderboardKey(meta)`——预设 `preset:<presetId>`（忽略 seed/version）、自定义/导入 `custom:<mode>:<seed>:v<version>`（忽略 presetId 与随机 `meta.id`）；`Game.finish` 写入该键。
+- 数据库与迁移：`db.ts` 升 v4，新增 `library` store（keyPath `key`，行 `{key, meta, centerline, glb: null, savedAt}`）；`replaceActiveTrack` 不再删旧排行榜；`migrateLeaderboard(oldId, newId)` 把旧版按随机 `meta.id` 存的当前榜合并迁移到稳定键（启动页渲染榜与 Game 结算时调用）；`saveLibraryTrack` 自动保存非预设赛道（GLB 不重复存、同键覆盖、按 `savedAt` 淘汰超出 `TRACK_LIBRARY_SIZE=30` 的旧项），`listLibraryTracks` 按最近保存降序返回。
+- 启动页：新增「赛道库（已保存的自定义/导入赛道）」下拉，切回时保留原 meta/id；预设切换即时生效，去掉清榜确认对话框；重新生成确认文案改为“旧赛道与已有成绩保留”；导入改为走 `applyTrack` 并复用赛道库/稳定键逻辑；赛道库读写失败不阻塞当前赛道。
+- 文档同步：requirements / tech-stack / README / progress / skill reference（storage-and-gltf、SKILL.md）更新；README 规模刷新为 `src/` 33 文件 4,506 行、`tests/` 14 文件 1,706 行（13 spec / 72 用例）、主入口 65.18KB（gzip 22.81KB）。
+- 验证（2026-12-23）：`pnpm typecheck`、`pnpm test`（13 spec / 72 用例，新增 track-key 3 用例）、`pnpm build` 全绿；浏览器人工验收按项目既有决定跳过。
+
 ## 附录：简历要点与面试讲述素材（2026-12-14 由 resume-highlights.md 迁入）
 
 > 原 `docs/resume-highlights.md` 于 2026-12-14 文档整理时并入本附录：重复的技术栈/不足内容已分别归入 [tech-stack.md](tech-stack.md) 与 [shortcomings.md](shortcomings.md)，本附录只保留该文件独有的叙事素材。下方量化数字为迁入时按 2026-12-14 实测刷新的快照，现行值仍以 [tech-stack.md](tech-stack.md) 为准。

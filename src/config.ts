@@ -69,6 +69,9 @@ export const WRONG_WAY_HOLD_MS = 3000;
 
 export const LEADERBOARD_SIZE = 10;
 
+/** 赛道库最多保留的已保存赛道数（自定义/导入），超出按最近保存时间淘汰最旧的 */
+export const TRACK_LIBRARY_SIZE = 30;
+
 export const DEFAULT_CAR_COLOR = '#e53935';
 
 export const TRACK_VERSION = 1;

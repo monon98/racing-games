@@ -47,4 +47,4 @@
 | 赛道来源与生成管线 | [tech-stack.md](tech-stack.md)「赛道生成」 |
 | GLB 导出/导入往返 | [tech-stack.md](tech-stack.md)「GLB 往返」 |
 | 物理步进与碰撞判定 | [tech-stack.md](tech-stack.md)「物理步进」 |
-| 存储：单活动赛道替换与清榜 | [tech-stack.md](tech-stack.md)「存储」 |
+| 存储：单活动赛道、赛道库与分赛道榜 | [tech-stack.md](tech-stack.md)「存储」 |

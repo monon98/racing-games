@@ -1,7 +1,15 @@
 import * as THREE from 'three';
 import { TRACK_VERSION } from '../config';
-import { getLeaderboard, loadActiveTrack, replaceActiveTrack } from '../storage/db';
+import {
+  getLeaderboard,
+  listLibraryTracks,
+  loadActiveTrack,
+  migrateLeaderboard,
+  replaceActiveTrack,
+  saveLibraryTrack,
+} from '../storage/db';
 import { loadSettings, saveCarColor, savePlayerName, saveTrackMode, saveTrackPreset } from '../storage/settings';
+import { trackLeaderboardKey } from '../storage/trackKey';
 import { buildTrack, generateCenterlinePoints } from '../track/generator';
 import { PRESET_TRACKS, getPresetTrack } from '../track/presets';
 import { listLocalPresets, loadLocalPresetTrack, type LocalPresetInfo } from '../track/localPresets';
@@ -57,6 +65,10 @@ export function mountStartPage(root: HTMLElement): () => void {
             <span>预设赛道（立即生效）</span>
             <select id="track-preset"></select>
           </label>
+          <label class="field" id="library-field">
+            <span>赛道库（已保存的自定义/导入赛道）</span>
+            <select id="track-library"></select>
+          </label>
           <div class="track-actions">
             <button id="btn-regenerate" class="btn" hidden>重新生成赛道</button>
             <button id="btn-preview" class="btn">赛道 / 赛车预览</button>
@@ -64,7 +76,7 @@ export function mountStartPage(root: HTMLElement): () => void {
             <button id="btn-import" class="btn">导入赛道</button>
             <input id="file-import" type="file" accept=".glb,.gltf" hidden />
           </div>
-          <p class="hint">切换预设 / 重新生成会清除当前赛道的排行榜</p>
+          <p class="hint">切换赛道不会清除已有成绩；自定义与导入赛道自动保存到赛道库（最多 30 条）</p>
         </section>
 
         <section class="panel">
@@ -84,6 +96,8 @@ export function mountStartPage(root: HTMLElement): () => void {
   const modeSelect = root.querySelector<HTMLSelectElement>('#track-mode')!;
   const presetSelect = root.querySelector<HTMLSelectElement>('#track-preset')!;
   const presetField = root.querySelector<HTMLLabelElement>('#preset-field')!;
+  const librarySelect = root.querySelector<HTMLSelectElement>('#track-library')!;
+  const libraryField = root.querySelector<HTMLLabelElement>('#library-field')!;
   const trackInfo = root.querySelector<HTMLElement>('#track-info')!;
   const leaderboardEl = root.querySelector<HTMLElement>('#leaderboard')!;
   const toastEl = root.querySelector<HTMLElement>('#toast')!;
@@ -92,6 +106,7 @@ export function mountStartPage(root: HTMLElement): () => void {
 
   let current: TrackPackage | null = null;
   let currentBuilt: BuiltTrack | null = null;
+  let library: TrackPackage[] = [];
   let preview: TrackPreview | null = null;
   let toastTimer = 0;
 
@@ -145,6 +160,30 @@ export function mountStartPage(root: HTMLElement): () => void {
   /** 本地 GLB 预设清单（public/presets/，可为空） */
   let localPresets: LocalPresetInfo[] = [];
 
+  function libraryLabel(pkg: TrackPackage): string {
+    const m = pkg.meta;
+    return `自定义 · ${MODE_LABEL[m.mode]} · 种子 ${m.seed}`;
+  }
+
+  /** 赛道库下拉：仅列已保存的自定义/导入赛道；当前为其中一项时选中它 */
+  function renderLibrarySelect(): void {
+    librarySelect.innerHTML = '';
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = library.length ? '选择已保存的赛道…' : '暂无已保存的自定义赛道';
+    librarySelect.appendChild(placeholder);
+    for (const pkg of library) {
+      const opt = document.createElement('option');
+      opt.value = trackLeaderboardKey(pkg.meta);
+      opt.textContent = libraryLabel(pkg);
+      librarySelect.appendChild(opt);
+    }
+    const currentKey = current && current.meta.mode !== 'preset' ? trackLeaderboardKey(current.meta) : '';
+    librarySelect.value = library.some((p) => trackLeaderboardKey(p.meta) === currentKey) ? currentKey : '';
+    librarySelect.disabled = library.length === 0;
+    libraryField.hidden = library.length === 0;
+  }
+
   /** 预设下拉同步：内置 + 本地（data-local），并校准存档 ID（不在列表时回落第一个内置） */
   function syncPresetSelect(): void {
     presetSelect.querySelectorAll('option[data-local]').forEach((o) => o.remove());
@@ -176,6 +215,12 @@ export function mountStartPage(root: HTMLElement): () => void {
     } catch {
       // 本地预设清单读取失败不阻塞页面
     }
+    library = [];
+    try {
+      library = await listLibraryTracks();
+    } catch {
+      // 赛道库读取失败不阻塞页面
+    }
 
     let built: BuiltTrack | null = null;
     let temporary = false;
@@ -197,7 +242,16 @@ export function mountStartPage(root: HTMLElement): () => void {
       temporary = true;
     }
     currentBuilt = built;
+    if (current.meta.mode !== 'preset') {
+      try {
+        await saveLibraryTrack(current);
+        library = await listLibraryTracks();
+      } catch {
+        // 赛道库写入失败不影响当前赛道
+      }
+    }
     syncPresetSelect();
+    renderLibrarySelect();
     ensurePreview();
     renderTrackInfo();
     await renderLeaderboard();
@@ -242,7 +296,9 @@ export function mountStartPage(root: HTMLElement): () => void {
     }
     let entries: LeaderboardEntry[];
     try {
-      entries = await getLeaderboard(current.meta.id);
+      const key = trackLeaderboardKey(current.meta);
+      await migrateLeaderboard(current.meta.id, key);
+      entries = await getLeaderboard(key);
     } catch {
       leaderboardEl.textContent = '本地存档不可用，排行榜暂时无法读取';
       return;
@@ -274,13 +330,19 @@ export function mountStartPage(root: HTMLElement): () => void {
     return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] ?? c));
   }
 
-  /** 通用激活流程：分配新 id → 覆盖活动赛道 → 刷新页面 UI（清榜语义） */
-  async function applyTrack(raw: TrackPackage, trackDesc: string): Promise<boolean> {
-    const pkg: TrackPackage = {
-      meta: { ...raw.meta, id: crypto.randomUUID(), createdAt: Date.now() },
-      centerline: raw.centerline,
-      glb: raw.glb,
-    };
+  /** 通用激活流程：覆盖活动赛道 → 刷新页面 UI；排行榜按赛道身份保留，自定义/导入赛道同步入赛道库 */
+  async function applyTrack(
+    raw: TrackPackage,
+    trackDesc: string,
+    opts: { keepMeta?: boolean; toastText?: string } = {},
+  ): Promise<boolean> {
+    const pkg: TrackPackage = opts.keepMeta
+      ? raw
+      : {
+          meta: { ...raw.meta, id: crypto.randomUUID(), createdAt: Date.now() },
+          centerline: raw.centerline,
+          glb: raw.glb,
+        };
     try {
       await replaceActiveTrack(pkg);
     } catch {
@@ -289,10 +351,19 @@ export function mountStartPage(root: HTMLElement): () => void {
     }
     current = pkg;
     currentBuilt = buildTrack(pkg.meta, pkg.centerline.map((p) => new THREE.Vector3(p.x, p.y, p.z)));
+    if (pkg.meta.mode !== 'preset') {
+      try {
+        await saveLibraryTrack(pkg);
+        library = await listLibraryTracks();
+      } catch {
+        // 赛道库写入失败不影响当前赛道
+      }
+    }
+    renderLibrarySelect();
     ensurePreview();
     renderTrackInfo();
     await renderLeaderboard();
-    toast(`已切换到${trackDesc}，排行榜已清除`);
+    toast(opts.toastText ?? `已切换到${trackDesc}`);
     return true;
   }
 
@@ -314,24 +385,13 @@ export function mountStartPage(root: HTMLElement): () => void {
     saveTrackPreset(back);
   }
 
-  /** 激活所选预设：确认清榜后生效（预设立即生效，不走重新生成按钮） */
+  /** 激活所选预设：立即生效（排行榜按预设身份保留，无需清榜确认） */
   async function activatePreset(presetId: string): Promise<void> {
     if (current?.meta.mode === 'preset' && current.meta.presetId === presetId) {
       toast('当前已在用该预设赛道');
       return;
     }
     const trackDesc = trackDescFor('preset', presetId);
-    const ok = await showConfirmDialog({
-      title: '切换预设赛道',
-      message: `将切换到${trackDesc}，并清除当前赛道的排行榜。是否继续？`,
-      confirmText: '切换',
-      danger: true,
-    });
-    if (!ok) {
-      // 取消：下拉与存档回退到当前赛道的预设
-      rollbackPresetSelect();
-      return;
-    }
     try {
       const local = localPresets.find((p) => p.id === presetId);
       // 本地 GLB 预设：从 public/presets 读取并解析；内置预设：控制点生成
@@ -351,9 +411,8 @@ export function mountStartPage(root: HTMLElement): () => void {
     const trackDesc = trackDescFor(mode);
     const ok = await showConfirmDialog({
       title: '重新生成赛道',
-      message: `将生成${trackDesc}，并清除当前赛道的排行榜。是否继续？`,
+      message: `将生成并切换到新的${trackDesc}；当前赛道与已有成绩会保留在赛道库。是否继续？`,
       confirmText: '重新生成',
-      danger: true,
     });
     if (!ok) return;
     try {
@@ -397,6 +456,20 @@ export function mountStartPage(root: HTMLElement): () => void {
       saveTrackPreset(presetSelect.value);
       if (modeSelect.value === 'preset') void activatePreset(presetSelect.value);
     });
+    librarySelect.addEventListener('change', () => {
+      const key = librarySelect.value;
+      if (!key) return;
+      const pkg = library.find((p) => trackLeaderboardKey(p.meta) === key);
+      if (!pkg) return;
+      if (current && trackLeaderboardKey(current.meta) === key) {
+        toast('当前已在该赛道');
+        return;
+      }
+      void (async () => {
+        const applied = await applyTrack(pkg, libraryLabel(pkg), { keepMeta: true });
+        if (!applied) renderLibrarySelect();
+      })();
+    });
 
     document.querySelector('#btn-start')!.addEventListener('click', () => {
       const name = nameInput.value.trim();
@@ -439,18 +512,7 @@ export function mountStartPage(root: HTMLElement): () => void {
       void (async () => {
         try {
           const pkg = await importTrackFromFile(file);
-          try {
-            await replaceActiveTrack(pkg);
-          } catch {
-            toast('保存赛道失败：本地存档不可用，已保留当前赛道');
-            return;
-          }
-          current = pkg;
-          currentBuilt = buildTrack(pkg.meta, pkg.centerline.map((p) => new THREE.Vector3(p.x, p.y, p.z)));
-          ensurePreview();
-          renderTrackInfo();
-          await renderLeaderboard();
-          toast('赛道导入成功，排行榜已清除');
+          await applyTrack(pkg, '导入赛道', { keepMeta: true, toastText: '赛道导入成功' });
         } catch (err) {
           toast(err instanceof Error ? err.message : '导入失败');
         }
