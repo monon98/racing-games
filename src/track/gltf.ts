@@ -87,7 +87,13 @@ export function trackPackageFromGltf(
     throw new Error('该文件不是本游戏导出的赛道文件（缺少赛道数据）');
   }
   const mode: TrackMode =
-    ud.meta?.mode === 'complex' ? 'complex' : ud.meta?.mode === 'preset' ? 'preset' : 'simple';
+    ud.meta?.mode === 'complex'
+      ? 'complex'
+      : ud.meta?.mode === 'preset'
+        ? 'preset'
+        : ud.meta?.mode === 'editor'
+          ? 'editor'
+          : 'simple';
   const meta: TrackMeta = {
     id: crypto.randomUUID(),
     mode,

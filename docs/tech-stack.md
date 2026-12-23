@@ -9,14 +9,14 @@
 | --- | --- | --- |
 | 包管理 | pnpm 11.17 | 已锁定 `packageManager` + `.npmrc package-manager-strict`；速度快、磁盘占用低 |
 | 构建 | Vite 8 + TypeScript 7（strict） | 现代浏览器目标、秒级冷启动、原生 TS 优先 |
-| UI | 原生 TS + DOM | 三个页面（启动/游戏/预览），避免框架依赖；3D 游戏循环不受 React 渲染干扰 |
+| UI | 原生 TS + DOM | 四个页面（启动/游戏/预览/编辑器），避免框架依赖；3D 游戏循环不受 React 渲染干扰 |
 | 3D | three.js 0.185（WebGLRenderer） | 需求指定的基础库 |
 | 物理 | cannon-es 0.20 | 纯 JS 刚体物理，内置 RaycastVehicle 悬架车辆；翻车/碰撞足够真实，集成简单 |
 | 持久化 | 原生 IndexedDB（已移除 idb 依赖）+ localStorage | 赛道包（含 GLB Blob）、赛道库与排行榜存 IndexedDB；玩家名/颜色/模式/圈数存 localStorage |
 | 赛道格式 | GLTF 2.0（.glb 导出；.glb/.gltf 导入） | 中心线等赛道数据写入 userData/extras 随 GLB 单文件往返 |
 | 小地图 | 2D Canvas | 俯视投影绘制赛道轮廓+车辆，比第二视角 3D 渲染更轻、更清晰 |
 | 路由 | hash 路由 | `#/start` / `#/game` / `#/preview`，无需服务器配置，静态部署即可 |
-| 测试 | vitest | 16 个 spec（track/physics/gltf/rules/barrier-collision/barrier-respawn/lighting/steer-feel/crossing/race-clock/leaderboard/dispose/track-key/share/laps/input）+ helpers，共 87 个用例；`pnpm test` 全量，`pnpm test:track/physics/gltf/rules` 针对性运行 |
+| 测试 | vitest | 17 个 spec（track/physics/gltf/rules/barrier-collision/barrier-respawn/lighting/steer-feel/crossing/race-clock/leaderboard/dispose/track-key/share/laps/input/editor-track）+ helpers，共 90 个用例；`pnpm test` 全量，`pnpm test:track/physics/gltf/rules` 针对性运行 |
 | 音效 | WebAudio 纯合成 | 零音频素材依赖：引擎声双锯齿失谐随速度变调、碰撞带通噪声、漂移啸叫；AudioContext 在用户手势内初始化，暂停/结算静音 |
 | 渲染 | three.js ACES + PMREM + 纹素对齐阴影 | 统一管线 `src/render/lighting.ts`（Game/预览页共用）：天空渐变穹顶与环境反射、太阳焦点吸附阴影纹素网格消除移车抖动；rolldown `advancedChunks` 拆 vendor 包 |
 
@@ -28,6 +28,7 @@ flowchart LR
         S[启动页 #/start]
         G[游戏页 #/game]
         P[预览页 #/preview]
+        E[编辑器 #/editor]
     end
     subgraph Game["游戏主循环 src/game/"]
         GM["Game<br/>运行时钟/相机/HUD 驱动"]
@@ -59,6 +60,8 @@ flowchart LR
     S --> Track
     S --> DB
     S --> LS
+    E --> Track
+    E --> DB
     G --> GM
     GM --> Phys
     GM --> Track
@@ -75,12 +78,13 @@ flowchart LR
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/main.ts` | 入口：hash 路由分发到三页 |
+| `src/main.ts` | 入口：hash 路由分发到四页（含 `#/editor` 赛道编辑器） |
 | `src/types.ts` | 公共数据类型（赛道包、元数据等） |
 | `src/config.ts` | 赛道/规则常量唯一入口：车尺寸、路宽系数、弯道加宽、护栏、惩罚、脱轨/翻车/逆行阈值、排行榜上限、赛道库上限（`TRACK_LIBRARY_SIZE=30`）、默认颜色、赛道版本号 |
 | `src/physics/vehicle-tuning.ts` | 车辆手感/物理调参唯一入口：时间步、悬挂、驱动/刹车、转向曲线、抓地、碰撞回弹等（2026-11-04 由 `vehicle.ts` 拆出，数值不变） |
 | `src/track/presets.ts` | 三条官方预设固定控制点（`PRESET_TRACKS`）：极光环道（默认，1.8km）、落日余晖（1.8km）、回旋花廊（1.4km）；`presetId` 发布后不可改 |
 | `src/track/generator.ts` | 中心线生成（简单 Catmull-Rom 闭环 / 复杂地形优先采样）、路面/护栏/地面构建（护栏 InstancedMesh + compound 静态体） |
+| `src/track/editorTrack.ts` | 赛道编辑器纯函数：`defaultEditorControls`（示例布局）、`sampleEditorCenterline`（Catmull-Rom 闭环约 1.2m 采样）、`planarLoopLength`、`validateEditorControls`（≥4 点 / 相邻距离≥1m / 面积 / 400~6000m / 不自交） |
 | `src/track/environment.ts` | 树/石头装饰（InstancedMesh 按「几何 × 材质」分批；RNG 调用顺序决定外观，改代码须保 seed 一致） |
 | `src/track/gltf.ts` | GLB 导出（赛道数据写 `userData/extras`）与导入重建 |
 | `src/track/localPresets.ts` | 读取 `public/presets/index.json` 清单，运行时加载本地预设（目录可为空） |
@@ -103,7 +107,7 @@ flowchart LR
 | `src/storage/leaderboard.ts` | 排行榜合并纯函数 `mergeLeaderboard`（升序、同成绩旧记录在前、截断前算名次、新纪录判定）与个人最佳 `pickPersonalBestMs` |
 | `src/storage/settings.ts` | localStorage：玩家名/颜色/模式/圈数（`racing.lapCount`，1/3/5）/静音偏好 |
 | `src/ui/hud.ts` / `src/ui/minimap.ts` / `src/ui/touchControls.ts` / `src/ui/confirmDialog.ts` / `src/ui/TrackPreview.ts` | HUD（速度/用时/圈数/最快圈/个人最佳/惩罚/结算名次与圈数）、小地图（静态底图缓存）、触屏虚拟按键（Pointer Events 多指）、自定义确认框、启动页背景/自由预览 |
-| `src/pages/` | 启动页 / 游戏页 / 预览页 |
+| `src/pages/` | 启动页 / 游戏页 / 预览页 / 赛道编辑器（`#/editor`，`EditorPage.ts`） |
 | `src/utils/` | 格式化与随机工具 |
 
 依赖方向：页面 → Game/赛道生成 → 物理/渲染/存储；模型生成（`src/car/`）不依赖物理，物理状态由 `CarPhysics` 提供。
@@ -185,15 +189,17 @@ flowchart TD
 
 输入层（2026-12-24）：`Game.computeInput` 每帧把键盘（`keys`）、手柄（`navigator.getGamepads()` 第一个已连接手柄）与触屏（`src/ui/touchControls.ts` 虚拟按键）归一化为 `DriveIntent`，经 `mergeIntents` 按位或合并后交给 `resolveDriveInput(intent, state.forwardSpeed)`，输出原 `VehicleInput`（不改变物理与手感数值）。触屏按键仅 `maxTouchPoints > 0` 或 `pointer: coarse` 时显示，Pointer Events + `setPointerCapture` 支持多指同按；失焦/自动暂停调用 `touch.reset()` 清空按压状态；`Game.dispose` 移除触屏监听。手柄读取异常或无手柄时回退空意图。
 
+赛道编辑器（2026-12-24）：`#/editor`（`src/pages/EditorPage.ts`，启动页「赛道编辑器」进入）在 2D 画布上编辑控制点（点击空白追加、拖动、右键或 Delete/Backspace 删除），实时显示控制点数、预计长度与校验状态；`src/track/editorTrack.ts` 提供 `defaultEditorControls`（取首个预设控制点作示例）、`sampleEditorCenterline`（Catmull-Rom 闭环 tension 0.6、约 1.2m 采样）、`planarLoopLength`、`validateEditorControls`（≥4 点、相邻控制点距离 ≥1m、面积 ≥100、长度 400~6000m、稀疏采样自交检测）。保存前用 `buildTrack` 预构建并 `disposeObject3D` 释放，写活动赛道与赛道库（`mode='editor'`、`glb: null`，仅平地管线）；`generateCenterlinePoints` 对 editor 抛错（不能按种子重建），GLB 导入导出保留 editor 模式，分享链接对 editor 返回不可用（提示改用 GLB 导出）；排行榜键 `custom:editor:<seed>:v<version>`。
+
 ## 量化指标（实测快照）
 
 实测日期 2026-12-24（沙箱内 vite 子进程 spawn EPERM 属环境权限问题，提升权限后重跑通过）：
 
 | 指标 | 数值 |
 | --- | --- |
-| 测试 | 16 个 spec、87 个用例全过（`pnpm test`）；`pnpm typecheck` 通过 |
-| 源码/测试规模 | `src/` TS 文件 37 个共 5,008 行；`tests/` 17 个文件共 1,978 行（含 helpers） |
-| 主入口包体 | `index-*.js` 73.47KB（gzip 25.39KB）；`vendor-three` 665.70KB（gzip 168.83KB）；`vendor-cannon` 99.04KB（gzip 28.67KB）；CSS 9.02KB（gzip 2.51KB） |
+| 测试 | 17 个 spec、90 个用例全过（`pnpm test`）；`pnpm typecheck` 通过 |
+| 源码/测试规模 | `src/` TS 文件 39 个共 5,457 行；`tests/` 18 个文件共 2,083 行（含 helpers） |
+| 主入口包体 | `index-*.js` 73.90KB（gzip 25.54KB）；`vendor-three` 665.70KB（gzip 168.83KB）；`vendor-cannon` 99.04KB（gzip 28.67KB）；CSS 10.33KB（gzip 2.78KB） |
 | 预设赛道 | 极光环道 1.8km（默认）/ 落日余晖 1.8km / 回旋花廊 1.4km |
 | 车辆规格 | 1.7×1.2×3.6m、轮径 0.4m、整车单一碰撞盒、极速 200km/h |
 | 满舵转弯半径 | 11.1m/s→6.5m；14.6→7.5m；16.6→8.2m（12m 路宽 90° 弯可达，回归见 `tests/crossing.spec.ts`） |

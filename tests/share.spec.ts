@@ -47,6 +47,10 @@ describe('share query', () => {
       'preset without id cannot be shared',
       buildShareQuery({ mode: 'preset', presetId: null, seed: 1, version: 1 }) === null,
     );
+    check(
+      'editor tracks are shared via GLB file rather than link',
+      buildShareQuery({ mode: 'editor', presetId: null, seed: 1, version: 1 }) === null,
+    );
     check('invalid mode rejected', parseShareQuery('#/start?mode=preset&seed=1') === null);
     check('missing seed rejected', parseShareQuery('#/start?mode=simple') === null);
     check('empty seed rejected', parseShareQuery('#/start?mode=simple&seed=') === null);

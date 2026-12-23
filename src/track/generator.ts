@@ -347,6 +347,9 @@ function generatePresetTrack(meta: TrackMeta): THREE.Vector3[] {
 /** 赛道中心线采样点（preset=固定控制点闭环；simple=随机光滑曲线；complex=地形优先） */
 export function generateCenterlinePoints(meta: TrackMeta): THREE.Vector3[] {
   if (meta.mode === 'preset') return generatePresetTrack(meta);
+  if (meta.mode === 'editor') {
+    throw new Error('编辑器赛道必须使用保存的中心线，不能按种子重新生成');
+  }
   return meta.mode === 'simple' ? generateSimpleTrack(meta) : generateComplexTrack(meta);
 }
 

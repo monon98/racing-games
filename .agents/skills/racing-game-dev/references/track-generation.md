@@ -9,6 +9,7 @@
 - 本地文件预设已**收回**（2026-10-22 用户决策）：不提供用户导入预设的 UI 入口；本地预设定为**代码文件定义**（编辑 `src/track/presets.ts`），IndexedDB `presets` store 已随 DB v3 升级删除。
 - **本地 GLB 预设（public 目录方案，2026-10-22 定版）**：`.glb` 放 `public/presets/` + `index.json` 登记 → `src/track/localPresets.ts` 运行时读取（`base()` 用 `import.meta.env.BASE_URL` 兼容 Pages 子路径）；`gltf.ts` 提供 `importTrackFromUrl` / `trackPackageFromGltf`（metaOverride）；`loadLocalPresetTrack` 覆盖 meta：`mode='preset'`、`presetId='local-<文件名安全化>'`（`localPresetIdFor`，同名跨部署同 ID）、`seed=0`（环境确定）。`StartPage` 清单驱动下拉（data-local），激活 = 解析包 → 新 id → `replaceActiveTrack`（2026-12-23 起排行榜按稳定键保留，不再清榜）；清单为空/缺失 = 仅有内置列表。
 - **赛道分享（2026-12-23，`src/track/share.ts`）**：链接 `#/start?preset=<presetId>`（本地预设需受方具备同名文件）或 `#/start?mode=<simple|complex>&seed=<seed>&v=<version>`；StartPage 打开后按身份重建/加载并清理查询串，自定义数据版本不一致或预设不可用仅提示不切换；同身份共享排行榜。
+- **赛道编辑器（2026-12-24，`src/track/editorTrack.ts` + `src/pages/EditorPage.ts`，`#/editor`）**：控制点在 XZ 平面编辑（点击空白追加、拖动、右键/Delete 删除，≥4 点，第 1 点为起终点）；`sampleEditorCenterline` 用 Catmull-Rom 闭环（tension 0.6）按约 1.2m 采样；`validateEditorControls` 校验 ≥4 点、相邻控制点距离 ≥1m、面积 ≥100、长度 400~6000m、自交；保存 `mode='editor'` 平地道到赛道库/活动赛道（种子仅用于环境与排行榜身份：`custom:editor:<seed>:v<version>`）；`generateCenterlinePoints` 对 editor 抛错（不能按种子重建）；分享链接对 editor 返回 null（改用 GLB 导出）；GLB 往返保留 editor 模式。
 - 环境 `meta.seed` 在 preset 模式使用 `preset.seed`（预设外观稳定）；自定义仍为随机种子。
 ## 中心线（自定义随机生成，2026-08-12 从零重做版，用户选定 1C2A3A4B）
 - `generateCenterlinePoints(meta)`：

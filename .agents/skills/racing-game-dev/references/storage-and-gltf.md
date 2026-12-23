@@ -11,6 +11,7 @@
 - `addLeaderboardEntry`：调用 `src/storage/leaderboard.ts` 的 `mergeLeaderboard` 按 `lapTimeMs` 升序、截取前 10，返回 `{entries, rank, previousBestMs?, isNewBest}`（同成绩旧记录在前、名次截断前按 1 起算、首个成绩不算新纪录）。`LeaderboardEntry` 可选 `laps`（总圈数）与 `bestLapMs`（各圈最快纯圈时，不含惩罚）；多圈成绩 `lapTimeMs` 为总用时。
 - 个人最佳（2026-12-23）：`pickPersonalBestMs(entries, playerName)` 只统计同名玩家、取最小 `lapTimeMs`；Game 开局异步 `migrateLeaderboard` + `getLeaderboard` 读取，HUD「个人最佳」无记录/读取失败显示 `--`。
 - 赛道分享（2026-12-23，`src/track/share.ts`）：`buildShareQuery(meta)` 预设输出 `preset=<encodeURIComponent(presetId)>`，自定义/导入输出 `mode=<simple|complex>&seed=<seed>&v=<version>`；`parseShareQuery(hash)` 校验（seed 非负安全整数、`v` 缺省按当前 `TRACK_VERSION`、非法返回 null）；`buildShareUrl(meta, origin, baseUrl)` 拼接 `origin + BASE_URL + #/start?query`。StartPage 打开后自动按身份载入并清理查询串，同身份共享榜单。
+- 编辑器赛道（2026-12-24）：`mode='editor'`，中心线随赛道包保存、不能按种子重建，`buildShareQuery` 对其返回 null；排行榜键 `custom:editor:<seed>:v<version>`；GLB 导入导出保留 `editor` 模式。
 
 ## localStorage（`src/storage/settings.ts`）
 - 玩家名 `racing.playerName`（默认“玩家 + 5 位随机字母数字”）、颜色 `racing.carColor`、模式 `racing.trackMode`（`preset`/`simple`/`complex`，**默认 preset**）、预设选择 `racing.trackPreset`（仅内置 `PRESET_TRACKS` ID，非法回落第一个）。
@@ -19,7 +20,7 @@
 
 ## GLTF/GLB 往返（`src/track/gltf.ts`）
 - 导出：`GLTFExporter.parseAsync(group, { binary: true })`；赛道数据写入 `group.userData`（type=`racing-game-track`、meta、roadWidth、barrierHeight、centerline），GLTFExporter 会序列化到 extras，GLTFLoader 会还原到 `scene.userData`。
-- 导入：仅接受 `.glb` / `.gltf`（内嵌资源）；校验 `userData.type` 与 `centerline.length >= 20`，否则报“非本游戏导出的赛道文件”。meta 还原 `mode`（兼容旧文件回退 simple）与 `presetId`；preset 赛道由中心线+预设模式重建。
+- 导入：仅接受 `.glb` / `.gltf`（内嵌资源）；校验 `userData.type` 与 `centerline.length >= 20`，否则报“非本游戏导出的赛道文件”。meta 还原 `mode`（保持 `complex`/`preset`/`editor`，兼容旧文件回退 simple）与 `presetId`；preset 赛道由中心线+预设模式重建，editor 赛道直接使用中心线。
 - 导入后以中心线重建视觉与物理（不依赖原 mesh），GLB 原样存入活动赛道包；赛道库条目 `glb` 为 null（再次导出时按中心线重建）。
 
 ## 注意

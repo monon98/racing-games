@@ -1,5 +1,5 @@
-/** 赛道来源：preset = 官方预设（固定布局）；simple/complex = 自定义随机生成 */
-export type TrackMode = 'preset' | 'simple' | 'complex';
+/** 赛道来源：preset = 官方预设（固定布局）；simple/complex = 自定义随机生成；editor = 手动编辑（中心线随赛道包保存） */
+export type TrackMode = 'preset' | 'simple' | 'complex' | 'editor';
 
 /** 可选圈数：单圈 / 3 圈 / 5 圈 */
 export type LapCount = 1 | 3 | 5;

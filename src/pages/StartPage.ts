@@ -26,6 +26,7 @@ const MODE_LABEL: Record<TrackMode, string> = {
   preset: '预设',
   simple: '简单',
   complex: '复杂',
+  editor: '编辑器',
 };
 
 export function mountStartPage(root: HTMLElement): () => void {
@@ -77,6 +78,7 @@ export function mountStartPage(root: HTMLElement): () => void {
           <div class="track-actions">
             <button id="btn-regenerate" class="btn" hidden>重新生成赛道</button>
             <button id="btn-preview" class="btn">赛道 / 赛车预览</button>
+            <button id="btn-editor" class="btn">赛道编辑器</button>
             <button id="btn-share" class="btn">复制分享链接</button>
             <button id="btn-export" class="btn">导出赛道</button>
             <button id="btn-import" class="btn">导入赛道</button>
@@ -170,6 +172,7 @@ export function mountStartPage(root: HTMLElement): () => void {
 
   function libraryLabel(pkg: TrackPackage): string {
     const m = pkg.meta;
+    if (m.mode === 'editor') return `编辑器赛道 · 种子 ${m.seed}`;
     return `自定义 · ${MODE_LABEL[m.mode]} · 种子 ${m.seed}`;
   }
 
@@ -564,6 +567,10 @@ export function mountStartPage(root: HTMLElement): () => void {
 
     document.querySelector('#btn-preview')!.addEventListener('click', () => {
       window.location.hash = '#/preview';
+    });
+
+    document.querySelector('#btn-editor')!.addEventListener('click', () => {
+      window.location.hash = '#/editor';
     });
 
     document.querySelector('#btn-share')!.addEventListener('click', () => {

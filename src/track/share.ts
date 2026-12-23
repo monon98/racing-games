@@ -17,6 +17,8 @@ export function buildShareQuery(meta: Pick<TrackMeta, 'mode' | 'presetId' | 'see
     if (!meta.presetId) return null;
     return `preset=${encodeURIComponent(meta.presetId)}`;
   }
+  // 编辑器赛道按中心线保存、不能由种子重建，改用 GLB 文件分享
+  if (meta.mode === 'editor') return null;
   return `mode=${meta.mode}&seed=${meta.seed}&v=${meta.version}`;
 }
 

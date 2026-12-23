@@ -465,6 +465,16 @@
 - 测试与验证：新增 `tests/input.spec.ts`（7 用例：键映射、手柄空/摇杆死区/十字键/扳机、多源合并、油门刹车语义、转向抵消）；`pnpm typecheck`、`pnpm test`（16 spec / 87 用例）、`pnpm build` 全绿；浏览器人工验收按项目既有决定跳过。
 - 文档同步：requirements 增加「操作方式」规则；shortcomings 移除「平台与输入」节；tech-stack / README / progress / skill（physics-and-rules、SKILL.md）更新。
 
+## 2026-12-24 第六批 P2 赛道编辑器（用户“继续”）
+
+- 范围决策：按 P2 首项落地“赛道编辑器”（手动编辑控制点生成闭环赛道），关闭 `shortcomings.md`「无赛道编辑器」未完成项。
+- 编辑器数据与校验：新增 `src/track/editorTrack.ts`——`defaultEditorControls()` 取首个预设控制点作为示例；`sampleEditorCenterline(controls)` 用 Catmull-Rom 闭环（tension 0.6）按约 1.2m 间距采样；`planarLoopLength` 计算平面闭合长度；`validateEditorControls` 校验至少 4 点、相邻控制点距离 ≥1m、多边形面积 ≥100、长度 400~6000m、自交（稀疏采样 O(n²) 检测）。
+- 编辑器页面：新增 `#/editor`（`src/pages/EditorPage.ts`，入口在启动页「赛道编辑器」按钮，`main.ts` 路由）：2D 画布绘制网格、路面示意带、控制多边形与控制点序号；点击空白追加、拖动控制点、右键或 Delete/Backspace 删除；实时显示控制点数、预计长度与校验状态；「清空」「恢复示例」；保存前 `buildTrack` 预构建并用 `disposeObject3D` 释放，再写活动赛道与赛道库；「保存并预览」切到 `#/preview`。
+- 模式与兼容：`TrackMode` 增加 `'editor'`；`generateCenterlinePoints` 对 editor 抛错（只能使用保存的中心线，不能按种子重建）；GLB 导入导出保留 `editor` 模式；`buildShareQuery` 对 editor 返回 null（启动页提示改用 GLB 导出）；启动页模式标签/赛道库/信息栏兼容编辑器赛道；排行榜键 `custom:editor:<seed>:v<version>`；编辑器赛道仅平地，不改 glide 物理与车辆手感。
+- 样式：`src/styles.css` 增加 `.editor-page` 工具栏/画布/侧栏/状态样式与窄屏纵向布局。
+- 测试与验证：新增 `tests/editor-track.spec.ts`（3 用例：默认布局可采样且有效、非法布局拒绝、由中心线构建平地编辑器赛道 + 键身份 + 不可按种子生成）并补 share 对 editor 不可分享的断言；`pnpm typecheck`、`pnpm test`（17 spec / 90 用例）、`pnpm build`（index 73.90KB / gzip 25.54KB，CSS 10.33KB）全绿；浏览器人工验收按项目既有决定跳过。
+- 文档同步：requirements / tech-stack / README / progress / skill（SKILL.md、track-generation、storage-and-gltf、physics-and-rules）更新；shortcomings 移除「玩法广度」节。
+
 ## 附录：简历要点与面试讲述素材（2026-12-14 由 resume-highlights.md 迁入）
 
 > 原 `docs/resume-highlights.md` 于 2026-12-14 文档整理时并入本附录：重复的技术栈/不足内容已分别归入 [tech-stack.md](tech-stack.md) 与 [shortcomings.md](shortcomings.md)，本附录只保留该文件独有的叙事素材。下方量化数字为迁入时按 2026-12-14 实测刷新的快照，现行值仍以 [tech-stack.md](tech-stack.md) 为准。

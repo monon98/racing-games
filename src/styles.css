@@ -172,6 +172,115 @@ select {
   white-space: nowrap;
 }
 
+/* ---------- 赛道编辑器 ---------- */
+.editor-page {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #0b0f14;
+  color: var(--text);
+}
+
+.editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.editor-toolbar .editor-title {
+  margin-left: auto;
+  color: var(--text-dim);
+  font-size: 14px;
+}
+
+.editor-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  gap: 16px;
+  padding: 16px;
+}
+
+.editor-canvas {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  max-width: 900px;
+  height: auto;
+  aspect-ratio: 900 / 680;
+  align-self: flex-start;
+  background: #0f141a;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.editor-panel {
+  width: 300px;
+  flex-shrink: 0;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  padding: 16px 18px;
+  overflow: auto;
+}
+
+.editor-panel h2 {
+  margin: 0 0 10px;
+  font-size: 18px;
+}
+
+.editor-help {
+  margin: 0 0 14px;
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.editor-stat {
+  margin-bottom: 8px;
+  font-size: 14px;
+  color: var(--text-dim);
+}
+
+.editor-stat b {
+  color: var(--text);
+}
+
+.editor-status {
+  min-height: 20px;
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.editor-status.ok {
+  color: #7ee787;
+}
+
+.editor-status.error {
+  color: #ff6b6b;
+}
+
+@media (max-width: 820px) {
+  .editor-body {
+    flex-direction: column;
+  }
+
+  .editor-panel {
+    width: auto;
+  }
+}
+
 .field {
   display: flex;
   flex-direction: column;
