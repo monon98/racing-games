@@ -6,6 +6,8 @@ export interface HudData {
   timePenaltyMs: number;
   distancePenaltyM: number;
   drift: boolean;
+  /** 当前玩家的个人最好成绩（毫秒）；无记录或尚未加载时为空 */
+  personalBestMs?: number;
 }
 
 export interface HudResult {
@@ -44,6 +46,7 @@ export function createHUD(container: HTMLElement): HudRefs {
       <div class="hud-panel hud-top-left">
         <div class="hud-row"><span class="hud-label">速度</span><span id="hud-speed">0 km/h</span></div>
         <div class="hud-row"><span class="hud-label">用时</span><span id="hud-time">00:00.00</span></div>
+        <div class="hud-row"><span class="hud-label">个人最佳</span><span id="hud-best">--</span></div>
         <div class="hud-row hud-penalty"><span class="hud-label">惩罚</span><span id="hud-penalty">+0s</span></div>
         <div id="hud-wrongway" class="hud-wrongway hidden">逆行中，请调头！</div>
         <div id="hud-drift" class="hud-drift hidden">漂移失控中，松开转向恢复</div>
@@ -74,6 +77,7 @@ export function createHUD(container: HTMLElement): HudRefs {
 
   const speedEl = container.querySelector<HTMLElement>('#hud-speed')!;
   const timeEl = container.querySelector<HTMLElement>('#hud-time')!;
+  const bestEl = container.querySelector<HTMLElement>('#hud-best')!;
   const penaltyEl = container.querySelector<HTMLElement>('#hud-penalty')!;
   const pauseEl = container.querySelector<HTMLElement>('#pause-overlay')!;
   const wrongWayEl = container.querySelector<HTMLElement>('#hud-wrongway')!;
@@ -98,9 +102,10 @@ export function createHUD(container: HTMLElement): HudRefs {
 
   return {
     minimap,
-    update({ speedKmh, elapsedMs, timePenaltyMs, distancePenaltyM, drift }) {
+    update({ speedKmh, elapsedMs, timePenaltyMs, distancePenaltyM, drift, personalBestMs }) {
       speedEl.textContent = `${Math.round(speedKmh)} km/h`;
       timeEl.textContent = fmtTime(elapsedMs);
+      bestEl.textContent = personalBestMs === undefined ? '--' : fmtTime(personalBestMs);
       const parts: string[] = [];
       if (timePenaltyMs > 0) parts.push(`+${(timePenaltyMs / 1000).toFixed(1)}s`);
       if (distancePenaltyM > 0.5) parts.push(`距离 -${distancePenaltyM.toFixed(1)}m`);

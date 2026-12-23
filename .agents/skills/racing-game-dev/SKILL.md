@@ -15,6 +15,7 @@ description: 'Implementation guidelines for the three.js racing game in the repo
 - TypeScript `strict`；公共数据类型集中在 `src/types.ts`；赛道/规则常量集中在 `src/config.ts`，车辆手感调参集中在 `src/physics/vehicle-tuning.ts`，改动前先查对应文件。
 - 尺寸比例固定：车宽 1.7m、车高 1.2m、车长 3.6m（2026-10-20 整车缩小，原 2.0/1.4/4.2），赛道基础宽保持 12.0m（`ROAD_WIDTH_MULTIPLIER = 12/1.7`），弯道按曲率最多再加宽 40%，护栏高 = 1.5 × 车高（1.8m，2026-10-28 加高），1 单位 = 1m。
 - 单活动赛道 + 赛道库 + 分赛道排行榜：活动赛道只存一条；自定义/导入的非预设赛道自动保存到赛道库（上限 30 条，可切回）；排行榜按稳定赛道身份（`src/storage/trackKey.ts`：预设按 `presetId`，自定义/导入按 `mode+seed+version`）保留，切换/重新生成/导入不再清榜；排行榜为单圈计时升序前 10。
+- 赛道分享与个人最佳（2026-12-23）：启动页复制 `#/start?` 分享链接（预设 `preset=<presetId>`；自定义/导入 `mode+seed+v`，`src/track/share.ts`），打开链接自动按身份载入（版本不一致/预设不可用仅提示）；Game HUD 显示当前玩家名在本赛道榜内的个人最佳（`pickPersonalBestMs`）。
 - 汽车与赛道必须代码生成；汽车同一模型函数只接受颜色参数。
 - 每个里程碑完成后更新 `docs/progress.md`（已完成），未完成/不足登记到 `docs/shortcomings.md`；需求变化先更新 `docs/requirements.md`。
 

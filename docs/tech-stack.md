@@ -16,7 +16,7 @@
 | 赛道格式 | GLTF 2.0（.glb 导出；.glb/.gltf 导入） | 中心线等赛道数据写入 userData/extras 随 GLB 单文件往返 |
 | 小地图 | 2D Canvas | 俯视投影绘制赛道轮廓+车辆，比第二视角 3D 渲染更轻、更清晰 |
 | 路由 | hash 路由 | `#/start` / `#/game` / `#/preview`，无需服务器配置，静态部署即可 |
-| 测试 | vitest | 13 个 spec（track/physics/gltf/rules/barrier-collision/barrier-respawn/lighting/steer-feel/crossing/race-clock/leaderboard/dispose/track-key）+ helpers，共 72 个用例；`pnpm test` 全量，`pnpm test:track/physics/gltf/rules` 针对性运行 |
+| 测试 | vitest | 14 个 spec（track/physics/gltf/rules/barrier-collision/barrier-respawn/lighting/steer-feel/crossing/race-clock/leaderboard/dispose/track-key/share）+ helpers，共 76 个用例；`pnpm test` 全量，`pnpm test:track/physics/gltf/rules` 针对性运行 |
 | 音效 | WebAudio 纯合成 | 零音频素材依赖：引擎声双锯齿失谐随速度变调、碰撞带通噪声、漂移啸叫；AudioContext 在用户手势内初始化，暂停/结算静音 |
 | 渲染 | three.js ACES + PMREM + 纹素对齐阴影 | 统一管线 `src/render/lighting.ts`（Game/预览页共用）：天空渐变穹顶与环境反射、太阳焦点吸附阴影纹素网格消除移车抖动；rolldown `advancedChunks` 拆 vendor 包 |
 
@@ -80,10 +80,11 @@ flowchart LR
 | `src/track/environment.ts` | 树/石头装饰（InstancedMesh 按「几何 × 材质」分批；RNG 调用顺序决定外观，改代码须保 seed 一致） |
 | `src/track/gltf.ts` | GLB 导出（赛道数据写 `userData/extras`）与导入重建 |
 | `src/track/localPresets.ts` | 读取 `public/presets/index.json` 清单，运行时加载本地预设（目录可为空） |
+| `src/track/share.ts` | 赛道分享链接纯函数：`buildShareQuery`/`parseShareQuery`/`buildShareUrl`（预设 `preset=<presetId>`；自定义/导入 `mode+seed+v`） |
 | `src/track/noise.ts` | 地形值噪声 |
 | `src/car/createCar.ts` | 唯一汽车模型函数，仅颜色参数区分（车身 + 四轮，1.7×1.2×3.6m） |
 | `src/physics/vehicle.ts` | cannon-es RaycastVehicle：整车单一碰撞盒、四驱、梯形转向跟踪、碰撞回弹、翻车/脱轨检测、`addGround()` |
-| `src/game/Game.ts` | 游戏主循环：固定步进、运行时钟（`lastFrameAt` + `elapsedMs`）、相机、HUD、键盘、失焦暂停、结算触发与结果展示 |
+| `src/game/Game.ts` | 游戏主循环：固定步进、运行时钟（`lastFrameAt` + `elapsedMs`）、相机、HUD、键盘、失焦暂停、个人最佳读取、结算触发与结果展示 |
 | `src/game/lapProgress.ts` | 单圈进度纯函数（冲线判定） |
 | `src/game/penalties.ts` | 重生惩罚纯函数（时间 + 距离，含 10m 下限） |
 | `src/game/raceClock.ts` | 运行时钟与单圈成绩折算纯函数（暂停/结算冻结；`finalLapTimeMs`） |
@@ -93,9 +94,9 @@ flowchart LR
 | `src/audio/engine.ts` | WebAudio 纯合成音效 |
 | `src/storage/db.ts` | 原生 IndexedDB 包装（v4）：`replaceActiveTrack`（单活动赛道，不清榜）、排行榜读写（`addLeaderboardEntry` 返回 `LeaderboardUpdate`）、`migrateLeaderboard`（旧 id 榜并入稳定键）、赛道库 `saveLibraryTrack`/`listLibraryTracks`（上限 30 条） |
 | `src/storage/trackKey.ts` | 排行榜稳定赛道键：预设 `preset:<presetId>`；自定义/导入 `custom:<mode>:<seed>:v<version>`（不依赖随机 `meta.id`） |
-| `src/storage/leaderboard.ts` | 排行榜合并纯函数 `mergeLeaderboard`（升序、同成绩旧记录在前、截断前算名次、新纪录判定） |
+| `src/storage/leaderboard.ts` | 排行榜合并纯函数 `mergeLeaderboard`（升序、同成绩旧记录在前、截断前算名次、新纪录判定）与个人最佳 `pickPersonalBestMs` |
 | `src/storage/settings.ts` | localStorage：玩家名/颜色/模式/静音偏好 |
-| `src/ui/hud.ts` / `src/ui/minimap.ts` / `src/ui/confirmDialog.ts` / `src/ui/TrackPreview.ts` | HUD、小地图（静态底图缓存）、自定义确认框、启动页背景/自由预览 |
+| `src/ui/hud.ts` / `src/ui/minimap.ts` / `src/ui/confirmDialog.ts` / `src/ui/TrackPreview.ts` | HUD（速度/用时/个人最佳/惩罚/结算名次）、小地图（静态底图缓存）、自定义确认框、启动页背景/自由预览 |
 | `src/pages/` | 启动页 / 游戏页 / 预览页 |
 | `src/utils/` | 格式化与随机工具 |
 
@@ -172,7 +173,7 @@ flowchart TD
     H[玩家名/颜色/模式/静音] --> I[("localStorage")]
 ```
 
-要点：启动页读取/生成/写库失败时，先回退内置首个预设（极光环道）在内存中构建的临时赛道（不写 IndexedDB）并提示「本地存档不可用，本次使用临时赛道」；切换预设/导入写库失败保留当前赛道并回退下拉；赛道库读写失败不阻塞当前赛道。排行榜按稳定赛道身份（`src/storage/trackKey.ts`）长期保留，同一预设/同一种子再次进入共享原榜，旧版按随机 `meta.id` 的当前榜在首次读取或结算时迁移合并到新键。结算时 Game 等待 `addLeaderboardEntry` 返回的合并结果再显示名次/新纪录/保存状态，写入失败仍展示成绩并提示「成绩保存失败」（详见 [requirements.md](requirements.md)）。
+要点：启动页读取/生成/写库失败时，先回退内置首个预设（极光环道）在内存中构建的临时赛道（不写 IndexedDB）并提示「本地存档不可用，本次使用临时赛道」；切换预设/导入写库失败保留当前赛道并回退下拉；赛道库读写失败不阻塞当前赛道。排行榜按稳定赛道身份（`src/storage/trackKey.ts`）长期保留，同一预设/同一种子再次进入共享原榜，旧版按随机 `meta.id` 的当前榜在首次读取或结算时迁移合并到新键。结算时 Game 等待 `addLeaderboardEntry` 返回的合并结果再显示名次/新纪录/保存状态，写入失败仍展示成绩并提示「成绩保存失败」（详见 [requirements.md](requirements.md)）。启动页可复制分享链接（`src/track/share.ts`），打开 `#/start?preset=...` 或 `#/start?mode=...&seed=...&v=...` 后按身份自动载入并清理查询串；Game 开局异步读取当前玩家在本赛道榜内的个人最佳（HUD「--」表示暂无记录）。
 
 ## 量化指标（实测快照）
 
@@ -180,9 +181,9 @@ flowchart TD
 
 | 指标 | 数值 |
 | --- | --- |
-| 测试 | 13 个 spec、72 个用例全过（`pnpm test`）；`pnpm typecheck` 通过 |
-| 源码/测试规模 | `src/` TS 文件 33 个共 4,506 行；`tests/` 14 个文件共 1,706 行（含 helpers） |
-| 主入口包体 | `index-*.js` 65.18KB（gzip 22.81KB）；`vendor-three` 665.70KB（gzip 168.83KB）；`vendor-cannon` 99.04KB（gzip 28.67KB）；CSS 7.57KB（gzip 2.16KB） |
+| 测试 | 14 个 spec、76 个用例全过（`pnpm test`）；`pnpm typecheck` 通过 |
+| 源码/测试规模 | `src/` TS 文件 34 个共 4,773 行；`tests/` 15 个文件共 1,854 行（含 helpers） |
+| 主入口包体 | `index-*.js` 68.07KB（gzip 23.71KB）；`vendor-three` 665.70KB（gzip 168.83KB）；`vendor-cannon` 99.04KB（gzip 28.67KB）；CSS 7.57KB（gzip 2.16KB） |
 | 预设赛道 | 极光环道 1.8km（默认）/ 落日余晖 1.8km / 回旋花廊 1.4km |
 | 车辆规格 | 1.7×1.2×3.6m、轮径 0.4m、整车单一碰撞盒、极速 200km/h |
 | 满舵转弯半径 | 11.1m/s→6.5m；14.6→7.5m；16.6→8.2m（12m 路宽 90° 弯可达，回归见 `tests/crossing.spec.ts`） |

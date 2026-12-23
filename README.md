@@ -5,7 +5,7 @@
 [![three.js](https://img.shields.io/badge/three.js-0.185-black)](https://threejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7%20(strict)-3178c6)](https://www.typescriptlang.org/)
 
-基于 [three.js](https://threejs.org/) 的代码生成赛车游戏：赛道与汽车全部由代码实时生成，支持简单/复杂两种赛道模式、单圈计时排行榜、GLTF/GLB 导入导出、本地持久化与 GitHub Pages 部署。
+基于 [three.js](https://threejs.org/) 的代码生成赛车游戏：赛道与汽车全部由代码实时生成，支持简单/复杂两种赛道模式、单圈计时排行榜、赛道分享链接、GLTF/GLB 导入导出、本地持久化与 GitHub Pages 部署。
 
 **在线试玩**：<https://monon98.github.io/racing-games/>（push 到 `master` 后由 GitHub Actions 自动构建发布）
 
@@ -21,6 +21,7 @@
 - **音效**：WebAudio 纯合成（零音频素材）——引擎声随速度变调、碰撞闷响、漂移啸叫；HUD 静音按钮，偏好存 localStorage。
 - **光影**：Game 与预览页共用渲染管线——ACES 色调映射、天空渐变穹顶、PMREM 环境反射、太阳阴影纹素对齐（移车零抖动）。
 - **数据与赛道库**：IndexedDB 持久化单活动赛道、赛道库与按稳定赛道身份分存的排行榜（预设按 `presetId`，自定义/导入按 `模式+种子+版本`；切换/重新生成/导入均不清榜，自定义与导入赛道自动入库、最多 30 条可切回）；GLB 导出 / `.glb`、`.gltf` 导入；玩家名/颜色/模式与静音偏好存 localStorage。
+- **分享与个人最佳**：启动页「复制分享链接」生成赛道链接（预设按 `presetId`，自定义/导入按模式+种子+版本），打开链接自动载入对应赛道；游戏 HUD 显示当前玩家名的个人最佳基准。
 - **计时与结算**：暂停/失焦/后台冻结计时并自动清键暂停；结算展示名次、新纪录/个人最佳与保存状态；本地存档不可用时启动页回退内置预设的临时赛道。
 - **部署**：内置 GitHub Pages 工作流。
 
@@ -34,7 +35,7 @@
 | 物理 | cannon-es 0.20（RaycastVehicle 四轮悬架车辆） |
 | 音效 | WebAudio 纯合成（零音频素材） |
 | 存储 | IndexedDB（赛道包 + 排行榜）· localStorage（玩家名/颜色/模式/静音） |
-| 测试 | Vitest 4（13 个 spec、72 个用例） |
+| 测试 | Vitest 4（14 个 spec、76 个用例） |
 | 部署 | GitHub Actions → GitHub Pages |
 | 许可证 | [MIT](LICENSE) |
 
@@ -42,12 +43,12 @@
 
 | 指标 | 数值 |
 | --- | --- |
-| 源码 | `src/` 33 个 TS 文件、约 4,506 行 |
-| 测试 | `tests/` 13 个 spec、72 个用例、约 1,706 行 |
+| 源码 | `src/` 34 个 TS 文件、约 4,773 行 |
+| 测试 | `tests/` 14 个 spec、76 个用例、约 1,854 行 |
 | 预设赛道 | 3 条（极光环道 1.8km 默认 / 落日余晖 1.8km / 回旋花廊 1.4km） |
-| 主入口包体 | 约 65KB（gzip 约 23KB）；three / cannon-es 各自独立 vendor 包缓存 |
+| 主入口包体 | 约 68KB（gzip 约 24KB）；three / cannon-es 各自独立 vendor 包缓存 |
 | 文档 | `docs/` 共 6 篇（索引、需求规则、技术架构、进度、不足与改进、决策记录） |
-| 提交 | 64 次（自 2026-08-11） |
+| 提交 | 65 次（自 2026-08-11） |
 
 ## 快速开始
 
@@ -55,7 +56,7 @@
 pnpm install
 pnpm dev        # 开发服务器
 pnpm typecheck  # 类型检查
-pnpm test       # vitest 全量（13 个 spec、72 个用例）
+pnpm test       # vitest 全量（14 个 spec、76 个用例）
 pnpm build      # 生产构建到 dist/
 pnpm preview    # 预览生产构建
 ```
@@ -70,7 +71,7 @@ pnpm preview    # 预览生产构建
 | `pnpm build` | 生产构建到 `dist/` |
 | `pnpm preview` | 预览生产构建 |
 | `pnpm typecheck` | TypeScript 类型检查（`tsc --noEmit`） |
-| `pnpm test` | Vitest 全量测试（13 个 spec、72 个用例） |
+| `pnpm test` | Vitest 全量测试（14 个 spec、76 个用例） |
 | `pnpm test:track` / `test:physics` / `test:gltf` / `test:rules` | 按主题单独运行测试 |
 | `pnpm test:watch` | Vitest 监听模式 |
 
@@ -92,6 +93,7 @@ pnpm preview    # 预览生产构建
 - 转向能力随速度自然衰减（无“50km/h 限速墙”）；发动机限速 200km/h（下坡可超速）。
 - 车头朝后且沿车头方向前进（>2m/s 持续 3s）触发“逆行中”警告并自动重生；倒车不误判。
 - 排行榜按稳定赛道身份保留：切换预设、重新生成、从赛道库切回或导入都不会清除已有成绩；自定义与导入赛道自动保存到赛道库（最多 30 条）。
+- 分享链接：启动页「复制分享链接」生成 `#/start?preset=<presetId>` 或 `#/start?mode=<simple|complex>&seed=<seed>&v=<version>`，打开链接自动载入对应赛道（支持 Pages 子路径；无法复制时弹出链接供手动复制）；HUD 显示当前玩家名的个人最佳基准。
 
 ## 赛道生成规则
 
@@ -106,14 +108,14 @@ pnpm preview    # 预览生产构建
 ```text
 src/
   pages/        启动页 / 游戏页 / 预览页（hash 路由）
-  track/        预设轨道数据、赛道生成、GLTF/GLB 导入导出
+  track/        预设轨道数据、赛道生成、分享链接、GLTF/GLB 导入导出
   car/          汽车模型生成
   physics/      cannon-es 车辆与规则
   render/       共享光影管线（ACES/天空穹顶/环境贴图/纹素对齐阴影）
   audio/        WebAudio 合成音效
   ui/           HUD、小地图、启动页 3D 背景预览与预览页相机
-  storage/      IndexedDB 与 localStorage
-  game/         游戏主循环、单圈进度、逆行判定
+  storage/      IndexedDB（活动赛道、赛道库、分赛道排行榜）、稳定赛道键与 localStorage
+  game/         游戏主循环、运行时钟、单圈进度、逆行判定与个人最佳
 docs/           文档索引与维护约定 / 需求规则 / 技术架构 / 进度 / 不足与改进 / 决策记录
 .agents/skills/racing-game-dev/   项目技能（agent 协作规范）
 tests/          vitest 测试套件

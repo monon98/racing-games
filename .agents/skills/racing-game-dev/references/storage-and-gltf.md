@@ -9,6 +9,8 @@
 - 赛道库（2026-12-23）：`saveLibraryTrack(track)` 自动保存非预设赛道（同稳定键覆盖、`glb: null`、按 `savedAt` 淘汰超出 `TRACK_LIBRARY_SIZE=30` 的旧项；预设不存）；`listLibraryTracks()` 按最近保存降序返回，启动页「赛道库」下拉切回（保留原 meta/id）。赛道库读写失败不阻塞当前赛道。
 - 预设赛道为**代码文件定义**（`src/track/presets.ts`），不走数据库存储。
 - `addLeaderboardEntry`：调用 `src/storage/leaderboard.ts` 的 `mergeLeaderboard` 按 `lapTimeMs` 升序、截取前 10，返回 `{entries, rank, previousBestMs?, isNewBest}`（同成绩旧记录在前、名次截断前按 1 起算、首个成绩不算新纪录）。
+- 个人最佳（2026-12-23）：`pickPersonalBestMs(entries, playerName)` 只统计同名玩家、取最小 `lapTimeMs`；Game 开局异步 `migrateLeaderboard` + `getLeaderboard` 读取，HUD「个人最佳」无记录/读取失败显示 `--`。
+- 赛道分享（2026-12-23，`src/track/share.ts`）：`buildShareQuery(meta)` 预设输出 `preset=<encodeURIComponent(presetId)>`，自定义/导入输出 `mode=<simple|complex>&seed=<seed>&v=<version>`；`parseShareQuery(hash)` 校验（seed 非负安全整数、`v` 缺省按当前 `TRACK_VERSION`、非法返回 null）；`buildShareUrl(meta, origin, baseUrl)` 拼接 `origin + BASE_URL + #/start?query`。StartPage 打开后自动按身份载入并清理查询串，同身份共享榜单。
 
 ## localStorage（`src/storage/settings.ts`）
 - 玩家名 `racing.playerName`（默认“玩家 + 5 位随机字母数字”）、颜色 `racing.carColor`、模式 `racing.trackMode`（`preset`/`simple`/`complex`，**默认 preset**）、预设选择 `racing.trackPreset`（仅内置 `PRESET_TRACKS` ID，非法回落第一个）。

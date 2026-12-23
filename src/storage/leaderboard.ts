@@ -29,3 +29,16 @@ export function mergeLeaderboard(
   const isNewBest = previousBestMs !== undefined && entry.lapTimeMs < previousBestMs;
   return { entries, rank, previousBestMs, isNewBest };
 }
+
+/** 某位玩家在当前榜内的个人最好成绩（按用时最小）；没有记录时返回 undefined */
+export function pickPersonalBestMs(
+  entries: readonly LeaderboardEntry[],
+  playerName: string,
+): number | undefined {
+  let best: number | undefined;
+  for (const entry of entries) {
+    if (entry.playerName !== playerName) continue;
+    if (best === undefined || entry.lapTimeMs < best) best = entry.lapTimeMs;
+  }
+  return best;
+}

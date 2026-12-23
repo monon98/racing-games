@@ -14,6 +14,7 @@ import { buildTrack, generateCenterlinePoints } from '../track/generator';
 import { PRESET_TRACKS, getPresetTrack } from '../track/presets';
 import { listLocalPresets, loadLocalPresetTrack, type LocalPresetInfo } from '../track/localPresets';
 import { downloadBlob, exportTrackToBlob, importTrackFromFile } from '../track/gltf';
+import { buildShareUrl, parseShareQuery } from '../track/share';
 import type { BuiltTrack } from '../track/generator';
 import { TrackPreview } from '../ui/TrackPreview';
 import { showConfirmDialog } from '../ui/confirmDialog';
@@ -72,6 +73,7 @@ export function mountStartPage(root: HTMLElement): () => void {
           <div class="track-actions">
             <button id="btn-regenerate" class="btn" hidden>重新生成赛道</button>
             <button id="btn-preview" class="btn">赛道 / 赛车预览</button>
+            <button id="btn-share" class="btn">复制分享链接</button>
             <button id="btn-export" class="btn">导出赛道</button>
             <button id="btn-import" class="btn">导入赛道</button>
             <input id="file-import" type="file" accept=".glb,.gltf" hidden />
@@ -117,14 +119,14 @@ export function mountStartPage(root: HTMLElement): () => void {
     toastTimer = window.setTimeout(() => toastEl.classList.add('hidden'), 2600);
   }
 
-  /** 根据设置当前选择的模式/预设生成新赛道包；preset 用固定 seed 使环境稳定 */
-  async function createNewTrack(mode: TrackMode, presetId?: string): Promise<TrackPackage> {
+  /** 根据设置当前选择的模式/预设生成新赛道包；preset 用固定 seed 使环境稳定，自定义可用 seedOverride 按分享种子重建 */
+  async function createNewTrack(mode: TrackMode, presetId?: string, seedOverride?: number): Promise<TrackPackage> {
     const preset = mode === 'preset' ? getPresetTrack(presetId) : null;
     const meta = {
       id: crypto.randomUUID(),
       mode,
       presetId: preset ? preset.id : null,
-      seed: preset ? preset.seed : randomSeed(),
+      seed: preset ? preset.seed : (seedOverride ?? randomSeed()),
       createdAt: Date.now(),
       version: TRACK_VERSION,
     };
@@ -422,6 +424,58 @@ export function mountStartPage(root: HTMLElement): () => void {
     }
   }
 
+  /** 打开 `#/start?...` 分享链接：按预设 ID 或 模式+种子+版本 载入对应赛道，并清理地址栏查询串 */
+  async function handleSharedTrack(): Promise<void> {
+    const shared = parseShareQuery(window.location.hash);
+    if (!shared) return;
+    const clearShareQuery = (): void => {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/start`);
+    };
+    try {
+      if (shared.mode === 'preset') {
+        const builtin = PRESET_TRACKS.find((p) => p.id === shared.presetId);
+        const local = localPresets.find((p) => p.id === shared.presetId);
+        if (!builtin && !local) {
+          clearShareQuery();
+          toast('分享的预设赛道不可用（可能缺少本地预设文件）');
+          return;
+        }
+        if (current?.meta.mode === 'preset' && current.meta.presetId === shared.presetId) {
+          clearShareQuery();
+          toast('当前已在分享的赛道上');
+          return;
+        }
+        const pkg = local ? await loadLocalPresetTrack(local) : await createNewTrack('preset', shared.presetId);
+        const desc = local ? `本地预设「${local.fileName}」` : `预设赛道「${builtin!.name}」`;
+        await applyTrack(pkg, `分享的${desc}`, { toastText: `已载入分享的${desc}` });
+        clearShareQuery();
+        return;
+      }
+      if (shared.version !== TRACK_VERSION) {
+        clearShareQuery();
+        toast(`分享赛道的数据版本 v${shared.version} 与当前版本 v${TRACK_VERSION} 不一致，无法载入`);
+        return;
+      }
+      if (
+        current &&
+        current.meta.mode === shared.mode &&
+        current.meta.seed === shared.seed &&
+        current.meta.version === TRACK_VERSION
+      ) {
+        clearShareQuery();
+        toast('当前已在分享的赛道上');
+        return;
+      }
+      const pkg = await createNewTrack(shared.mode, undefined, shared.seed);
+      const desc = `“${MODE_LABEL[shared.mode]}”模式的自定义赛道（种子 ${shared.seed}）`;
+      await applyTrack(pkg, `分享的${desc}`, { toastText: `已载入分享的${desc}` });
+      clearShareQuery();
+    } catch {
+      clearShareQuery();
+      toast('载入分享赛道失败，请检查链接是否完整');
+    }
+  }
+
   function init(): void {
     const settings = loadSettings();
     nameInput.value = settings.playerName;
@@ -486,6 +540,26 @@ export function mountStartPage(root: HTMLElement): () => void {
       window.location.hash = '#/preview';
     });
 
+    document.querySelector('#btn-share')!.addEventListener('click', () => {
+      if (!current) {
+        toast('暂无赛道可分享');
+        return;
+      }
+      const url = buildShareUrl(current.meta, window.location.origin, import.meta.env.BASE_URL);
+      if (!url) {
+        toast('该赛道暂不支持链接分享，请使用“导出赛道”发送 GLB 文件');
+        return;
+      }
+      void (async () => {
+        try {
+          await navigator.clipboard.writeText(url);
+          toast('分享链接已复制到剪贴板');
+        } catch {
+          window.prompt('请手动复制分享链接：', url);
+        }
+      })();
+    });
+
     regenBtn!.addEventListener('click', () => {
       void regenerate(modeSelect.value as TrackMode);
     });
@@ -520,7 +594,9 @@ export function mountStartPage(root: HTMLElement): () => void {
     });
   }
 
-  void refreshTrack().catch(() => toast('赛道加载失败，请刷新重试'));
+  void refreshTrack()
+    .then(() => handleSharedTrack())
+    .catch(() => toast('赛道加载失败，请刷新重试'));
   init();
 
   return () => {

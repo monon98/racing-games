@@ -1,5 +1,5 @@
 import { describe, it } from 'vitest';
-import { mergeLeaderboard } from '../src/storage/leaderboard';
+import { mergeLeaderboard, pickPersonalBestMs } from '../src/storage/leaderboard';
 import type { LeaderboardEntry } from '../src/types';
 import { check } from './helpers';
 
@@ -68,5 +68,20 @@ describe('leaderboard merge', () => {
 
     const equal = mergeLeaderboard(existing, entry(90000, 'equal'), 10);
     check('matching best is not a new best', !equal.isNewBest && equal.rank === 2, String(equal.rank));
+  });
+});
+
+describe('personal best', () => {
+  it('picks the fastest entry for the given player only', () => {
+    const entries = [
+      entry(90000, 'alice'),
+      entry(85000, 'bob'),
+      entry(88000, 'alice'),
+      entry(92000, 'bob'),
+    ];
+    check('alice best ignores bob entries', pickPersonalBestMs(entries, 'alice') === 88000);
+    check('bob best is his fastest entry', pickPersonalBestMs(entries, 'bob') === 85000);
+    check('unknown player has no best', pickPersonalBestMs(entries, 'carol') === undefined);
+    check('empty board has no best', pickPersonalBestMs([], 'alice') === undefined);
   });
 });

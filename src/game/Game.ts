@@ -13,7 +13,8 @@ import {
 import { CarPhysics, CHASSIS_SPAWN_HEIGHT, type VehicleInput } from '../physics/vehicle';
 import { disposeObject3D } from '../render/dispose';
 import { SKY_HORIZON, applyColorPipeline, bakeEnvironment, createSkyDome, createSunFollower, type SunFollower } from '../render/lighting';
-import { addLeaderboardEntry, migrateLeaderboard } from '../storage/db';
+import { addLeaderboardEntry, getLeaderboard, migrateLeaderboard } from '../storage/db';
+import { pickPersonalBestMs } from '../storage/leaderboard';
 import { trackLeaderboardKey } from '../storage/trackKey';
 import { findSafeSpawnIndex, type BuiltTrack } from '../track/generator';
 import { createHUD, type HudRefs } from '../ui/hud';
@@ -62,6 +63,8 @@ export class Game {
   private flipTimer = 0;
   private wrongWayTime = 0;
   private shake = 0;
+  /** 榜单中当前玩家名的个人最好成绩；加载完成前为 undefined（HUD 显示 “--”） */
+  private personalBestMs: number | undefined;
   private readonly flashEl: HTMLDivElement;
 
   private readonly onKeyDown: (e: KeyboardEvent) => void;
@@ -153,6 +156,7 @@ export class Game {
       this.audio.setMuted(!this.audio.isMuted());
       this.hud.setMuteIcon(this.audio.isMuted());
     });
+    void this.loadPersonalBest();
 
     this.onKeyDown = (e) => {
       if (e.code === 'Space') {
@@ -198,6 +202,19 @@ export class Game {
   private autoPause(): void {
     this.keys.clear();
     if (!this.finished) this.setPaused(true);
+  }
+
+  /** 读取当前赛道榜内个人最佳作为本局基准（旧 id 榜先迁移到稳定键） */
+  private async loadPersonalBest(): Promise<void> {
+    const key = trackLeaderboardKey(this.track.meta);
+    try {
+      await migrateLeaderboard(this.track.meta.id, key);
+      const entries = await getLeaderboard(key);
+      if (this.disposed) return;
+      this.personalBestMs = pickPersonalBestMs(entries, this.opts.playerName);
+    } catch {
+      // 读取失败时 HUD 保持 “--”，不影响驾驶
+    }
   }
 
   private resize(): void {
@@ -257,6 +274,7 @@ export class Game {
       timePenaltyMs: this.timePenaltyMs,
       distancePenaltyM: this.distancePenaltyM,
       drift: this.physics.getDrifting(),
+      personalBestMs: this.personalBestMs,
     });
     this.minimap.draw(state.position, Math.atan2(state.forward.x, state.forward.z));
     this.renderer.render(this.scene, this.camera);

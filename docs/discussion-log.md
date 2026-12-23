@@ -439,6 +439,14 @@
 - 文档同步：requirements / tech-stack / README / progress / skill reference（storage-and-gltf、SKILL.md）更新；README 规模刷新为 `src/` 33 文件 4,506 行、`tests/` 14 文件 1,706 行（13 spec / 72 用例）、主入口 65.18KB（gzip 22.81KB）。
 - 验证（2026-12-23）：`pnpm typecheck`、`pnpm test`（13 spec / 72 用例，新增 track-key 3 用例）、`pnpm build` 全绿；浏览器人工验收按项目既有决定跳过。
 
+## 2026-12-23 第三批 P1 分享链接 + 个人最佳基准（用户“下一步任务”）
+
+- 范围决策：按 P1 余项落地“分享赛道链接 + 个人最佳基准”（P0、分赛道榜与赛道库之后）；不改变已确认的分赛道榜保留规则，同身份共享榜单。
+- 分享链接：新增 `src/track/share.ts`——`buildShareQuery(meta)`：预设 `preset=<预设ID>`（`encodeURIComponent`），自定义/导入 `mode=<simple|complex>&seed=<seed>&v=<version>`；`parseShareQuery(hash)` 解析并校验（非预设模式、seed 须非负安全整数、`v` 缺省按 `TRACK_VERSION`、非法返回 null）；`buildShareUrl(meta, origin, baseUrl)` 拼接 `origin + BASE_URL + #/start?query`（兼容 Pages 子路径）。StartPage「复制分享链接」写入剪贴板，失败回退 `window.prompt` 手动复制；打开带查询串的 `#/start?...` 由 `handleSharedTrack` 自动载入（预设须为内置或本地预设，否则提示；自定义要求版本一致并按分享种子重建；当前已在该赛道只提示），随后 `history.replaceState` 清理查询串；`createNewTrack` 增加 `seedOverride` 参数供自定义分享按种子重建。
+- 个人最佳：`src/storage/leaderboard.ts` 新增 `pickPersonalBestMs(entries, playerName)`（只统计同名玩家、取最小 `lapTimeMs`）；Game 构造时异步 `migrateLeaderboard` + `getLeaderboard` 读取并存入 `personalBestMs`（失败保持 `--`）；HUD 新增「个人最佳」行（`HudData.personalBestMs`，`fmtTime` 展示，无记录/未加载显示 `--`）。
+- 文档同步：requirements 增补分享链接与个人最佳规则；tech-stack / README / progress / skill（SKILL.md、storage-and-gltf、track-generation 修正旧“清榜”表述、physics-and-rules 计时口径改为运行时钟）更新；README 规模刷新为 `src/` 34 文件 4,773 行、`tests/` 15 文件 1,854 行（14 spec / 76 用例）、主入口 68.07KB（gzip 23.71KB）。
+- 验证（2026-12-23）：`pnpm typecheck` 通过；`pnpm test` 14 spec / 76 用例全绿（新增 share 3 用例、personal best 1 用例）；`pnpm build` 通过（index 68.07KB / gzip 23.71KB，vendor-three 665.70KB，vendor-cannon 99.04KB，CSS 7.57KB）；浏览器人工验收按项目既有决定跳过。
+
 ## 附录：简历要点与面试讲述素材（2026-12-14 由 resume-highlights.md 迁入）
 
 > 原 `docs/resume-highlights.md` 于 2026-12-14 文档整理时并入本附录：重复的技术栈/不足内容已分别归入 [tech-stack.md](tech-stack.md) 与 [shortcomings.md](shortcomings.md)，本附录只保留该文件独有的叙事素材。下方量化数字为迁入时按 2026-12-14 实测刷新的快照，现行值仍以 [tech-stack.md](tech-stack.md) 为准。
