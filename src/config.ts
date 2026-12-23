@@ -1,5 +1,7 @@
 // 全局游戏常量：所有尺寸/规则调整先改这里
 
+import type { LapCount } from './types';
+
 /** 汽车尺寸（1 单位 = 1m）。2026-10-20 用户要求整车缩小以简化碰撞模型（原 2.0×1.4×4.2） */
 export const CAR = {
   width: 1.7,
@@ -68,6 +70,9 @@ export const WRONG_WAY_SPEED = 2;
 export const WRONG_WAY_HOLD_MS = 3000;
 
 export const LEADERBOARD_SIZE = 10;
+
+/** 可选择的多圈模式圈数（默认 1 圈） */
+export const LAP_COUNT_OPTIONS: readonly LapCount[] = [1, 3, 5];
 
 /** 赛道库最多保留的已保存赛道数（自定义/导入），超出按最近保存时间淘汰最旧的 */
 export const TRACK_LIBRARY_SIZE = 30;

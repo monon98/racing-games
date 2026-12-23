@@ -447,6 +447,14 @@
 - 文档同步：requirements 增补分享链接与个人最佳规则；tech-stack / README / progress / skill（SKILL.md、storage-and-gltf、track-generation 修正旧“清榜”表述、physics-and-rules 计时口径改为运行时钟）更新；README 规模刷新为 `src/` 34 文件 4,773 行、`tests/` 15 文件 1,854 行（14 spec / 76 用例）、主入口 68.07KB（gzip 23.71KB）。
 - 验证（2026-12-23）：`pnpm typecheck` 通过；`pnpm test` 14 spec / 76 用例全绿（新增 share 3 用例、personal best 1 用例）；`pnpm build` 通过（index 68.07KB / gzip 23.71KB，vendor-three 665.70KB，vendor-cannon 99.04KB，CSS 7.57KB）；浏览器人工验收按项目既有决定跳过。
 
+## 2026-12-23 第四批 P1 多圈模式（计时挑战）
+
+- 范围决策：按 P1 余项落地“多圈/计时挑战”。圈数可选 1 / 3 / 5（默认 1，保持既有单圈行为与单圈榜键不变）；多圈成绩以总用时（运行时钟 + 全部惩罚）入榜，排行榜按赛道身份+圈数独立分榜（多圈键追加 `:lapsN`），不合并到单圈榜；分享链接只分享赛道身份、不携带圈数。
+- 规则实现：新增 `src/game/laps.ts`——`LAP_COMPLETION_RATIO=0.7`、`isLapComplete(crossedLine, completedDistance, totalLength)`、`lapDurationMs(elapsedMs, lapStartMs)`（累计时钟差分、负值夹 0）、`bestLapMs(lapTimesMs)`；Game 新增 `totalLaps/currentLap/lapStartMs/lapTimesMs/fastestLapMs`，`completeLap()` 记录本圈纯圈时（不含惩罚）并重置 `completedDistance`/冲线进度，未达总圈数继续；达到总圈数结算并在 `LeaderboardEntry` 写入 `laps`/`bestLapMs`。`GameOptions.laps` 由启动页设置传入。
+- 配置与存储：`LapCount = 1 | 3 | 5`（`src/types.ts`），`LAP_COUNT_OPTIONS = [1, 3, 5]`（`src/config.ts`）；localStorage `racing.lapCount`（`saveLapCount`，非法值回落 1）；`trackLeaderboardKey(meta, laps = 1)` 在 `laps > 1` 时追加 `:laps${Math.floor(laps)}`；旧版按随机 id 的迁移始终指向基础键。
+- HUD 与启动页：HUD 多圈时显示「圈数 x/N」与「最快圈」（无完成圈显示 `--`），结算标题为「N 圈完成」并显示「N 圈 · 最快圈 mm:ss.cc」；启动页开始面板新增圈数下拉，切换时保存设置并刷新当前排行榜标题/内容（标题多圈时追加「· N 圈」）。
+- 文档与测试：新增 `tests/laps.spec.ts`（3 用例）并扩充 `tests/track-key.spec.ts`（+1）；requirements/tech-stack/README/progress/skill（physics-and-rules、storage-and-gltf）同步。验证：`pnpm typecheck`、`pnpm test`（15 spec / 80 用例）、`pnpm build`（index 70.66KB / gzip 24.47KB）全绿；浏览器人工验收按项目既有决定跳过。
+
 ## 附录：简历要点与面试讲述素材（2026-12-14 由 resume-highlights.md 迁入）
 
 > 原 `docs/resume-highlights.md` 于 2026-12-14 文档整理时并入本附录：重复的技术栈/不足内容已分别归入 [tech-stack.md](tech-stack.md) 与 [shortcomings.md](shortcomings.md)，本附录只保留该文件独有的叙事素材。下方量化数字为迁入时按 2026-12-14 实测刷新的快照，现行值仍以 [tech-stack.md](tech-stack.md) 为准。

@@ -19,6 +19,7 @@ import { trackLeaderboardKey } from '../storage/trackKey';
 import { findSafeSpawnIndex, type BuiltTrack } from '../track/generator';
 import { createHUD, type HudRefs } from '../ui/hud';
 import { createMinimapRenderer, type MinimapRenderer } from '../ui/minimap';
+import { bestLapMs, isLapComplete, lapDurationMs } from './laps';
 import { updateLapProgress } from './lapProgress';
 import { respawnDistancePenaltyM } from './penalties';
 import { advanceRaceClock, finalLapTimeMs } from './raceClock';
@@ -27,6 +28,8 @@ import { isWrongWay } from './wrongWay';
 export interface GameOptions {
   playerName: string;
   carColor: string;
+  /** 比赛圈数（1/3/5，非法值按 1 圈处理） */
+  laps: number;
   onBack: () => void;
   onRestart: () => void;
 }
@@ -45,6 +48,7 @@ export class Game {
   private readonly minimap: MinimapRenderer;
   private readonly audio = new AudioSystem();
   private readonly opts: GameOptions;
+  private readonly totalLaps: number;
 
   private readonly keys = new Set<string>();
   private paused = false;
@@ -52,7 +56,7 @@ export class Game {
   private disposed = false;
   /** 上一帧时间戳（performance.now()）；null 表示首帧，dt 取 0 */
   private lastFrameAt: number | null = null;
-  /** 运行中的单圈计时（不含惩罚）；暂停/结算/失焦时冻结 */
+  /** 运行中的累计用时（不含惩罚，跨圈不清零）；暂停/结算/失焦时冻结 */
   private elapsedMs = 0;
   private timePenaltyMs = 0;
   private distancePenaltyM = 0;
@@ -63,6 +67,12 @@ export class Game {
   private flipTimer = 0;
   private wrongWayTime = 0;
   private shake = 0;
+  /** 当前圈（1 起） */
+  private currentLap = 1;
+  /** 本圈开始时的累计运行时钟（ms） */
+  private lapStartMs = 0;
+  private readonly lapTimesMs: number[] = [];
+  private fastestLapMs: number | undefined;
   /** 榜单中当前玩家名的个人最好成绩；加载完成前为 undefined（HUD 显示 “--”） */
   private personalBestMs: number | undefined;
   private readonly flashEl: HTMLDivElement;
@@ -77,6 +87,7 @@ export class Game {
     this.container = container;
     this.track = track;
     this.opts = opts;
+    this.totalLaps = Math.max(1, Math.floor(Number.isFinite(opts.laps) ? opts.laps : 1));
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -204,11 +215,11 @@ export class Game {
     if (!this.finished) this.setPaused(true);
   }
 
-  /** 读取当前赛道榜内个人最佳作为本局基准（旧 id 榜先迁移到稳定键） */
+  /** 读取当前赛道榜内个人最佳作为本局基准（旧 id 榜先迁移到稳定键；多圈局读对应圈数榜） */
   private async loadPersonalBest(): Promise<void> {
-    const key = trackLeaderboardKey(this.track.meta);
+    const key = trackLeaderboardKey(this.track.meta, this.totalLaps);
     try {
-      await migrateLeaderboard(this.track.meta.id, key);
+      await migrateLeaderboard(this.track.meta.id, trackLeaderboardKey(this.track.meta));
       const entries = await getLeaderboard(key);
       if (this.disposed) return;
       this.personalBestMs = pickPersonalBestMs(entries, this.opts.playerName);
@@ -275,6 +286,9 @@ export class Game {
       distancePenaltyM: this.distancePenaltyM,
       drift: this.physics.getDrifting(),
       personalBestMs: this.personalBestMs,
+      currentLap: this.currentLap,
+      totalLaps: this.totalLaps,
+      bestLapMs: this.fastestLapMs,
     });
     this.minimap.draw(state.position, Math.atan2(state.forward.x, state.forward.z));
     this.renderer.render(this.scene, this.camera);
@@ -390,9 +404,22 @@ export class Game {
     const progress = updateLapProgress(s, this.lastS, this.track.totalLength, this.completedDistance);
     this.completedDistance = progress.completedDistance;
     this.lastS = s;
-    if (progress.crossedLine && this.completedDistance > this.track.totalLength * 0.7) {
-      this.finish();
+    if (isLapComplete(progress.crossedLine, this.completedDistance, this.track.totalLength)) {
+      this.completeLap();
     }
+  }
+
+  /** 冲线计圈：记录本圈用时；未跑完总圈数则重置本圈累计距离继续下一圈，否则结算 */
+  private completeLap(): void {
+    this.lapTimesMs.push(lapDurationMs(this.elapsedMs, this.lapStartMs));
+    this.lapStartMs = this.elapsedMs;
+    this.fastestLapMs = bestLapMs(this.lapTimesMs);
+    if (this.lapTimesMs.length >= this.totalLaps) {
+      this.finish();
+      return;
+    }
+    this.currentLap = this.lapTimesMs.length + 1;
+    this.completedDistance = 0;
   }
 
   private finish(): void {
@@ -401,7 +428,7 @@ export class Game {
     const lapTimeMs = finalLapTimeMs(this.elapsedMs, this.timePenaltyMs, this.distancePenaltyM);
     const timePenaltyMs = this.timePenaltyMs;
     const distancePenaltyM = this.distancePenaltyM;
-    const leaderboardKey = trackLeaderboardKey(this.track.meta);
+    const leaderboardKey = trackLeaderboardKey(this.track.meta, this.totalLaps);
     this.audio.setPaused(true);
     void migrateLeaderboard(this.track.meta.id, leaderboardKey)
       .then(() =>
@@ -413,6 +440,8 @@ export class Game {
           distancePenaltyM,
           flips: this.flips,
           date: Date.now(),
+          laps: this.totalLaps,
+          bestLapMs: this.fastestLapMs,
         }),
       )
       .then((update) => {
@@ -426,6 +455,8 @@ export class Game {
           total: update.entries.length,
           isNewBest: update.isNewBest,
           previousBestMs: update.previousBestMs,
+          laps: this.totalLaps,
+          bestLapMs: this.fastestLapMs,
         });
       })
       .catch(() => {
@@ -439,6 +470,8 @@ export class Game {
           rank: 0,
           total: 0,
           isNewBest: false,
+          laps: this.totalLaps,
+          bestLapMs: this.fastestLapMs,
         });
       });
   }

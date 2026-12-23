@@ -47,8 +47,9 @@
 ## 惩罚公式
 - 时间惩罚：每次重生 `+3000ms`。
 - 距离惩罚：每次至少 **10m**（`MIN_DISTANCE_PENALTY_M`，纯函数 `respawnDistancePenaltyM`）；实际进度回退 `max(0, lastS - 重生点弧长)` 超过 10m 时按实际距离累加，不封顶。
-- 单圈用时 = 运行时钟（仅未暂停/未结算且物理推进的帧累计，暂停、结算、失焦冻结，首帧 dt=0、帧间隔上限 0.05s）+ 时间惩罚 + 距离惩罚 × 0.1s/m，均计入排行榜；HUD 显示个人最佳基准，结算展示名次/新纪录/首个成绩/个人最佳。
+- 总用时 = 运行时钟（仅未暂停/未结算且物理推进的帧累计，暂停、结算、失焦冻结，首帧 dt=0、帧间隔上限 0.05s）+ 全部时间惩罚 + 全部距离惩罚 × 0.1s/m，均计入排行榜；HUD 显示个人最佳基准，结算展示名次/新纪录/首个成绩/个人最佳。
+- 多圈（可选 **1 / 3 / 5 圈**，`LAP_COUNT_OPTIONS`，存 `racing.lapCount`）：运行时钟跨圈累计不清零；每圈冲线成功由 `isLapComplete(crossedLine, completedDistance, totalLength)` 判定（本圈完成距离 > 70% 全长），未到总圈数时记录纯圈时（相邻圈完成时刻之差，不含惩罚）、重置已完成距离与冲线状态继续，达到总圈数才结算；排行榜按「赛道身份 + 圈数」分榜（`trackLeaderboardKey(meta, laps)`，1 圈不追加、多圈追加 `:lapsN`），`LeaderboardEntry` 记录 `laps` 与 `bestLapMs`（最快纯圈时）；分享链接不携带圈数。
 
 ## 冲线
-- 进度：弧长 s 增量处理回绕（超过半圈视为跨越起点）；用纯函数 `updateLapProgress`（`src/game/lapProgress.ts`）先判断冲线、再更新 `lastS`（顺序颠倒会导致永不冲线）；`completedDistance > 0.7 × totalLength` 且 s 从尾部跨到头部才冲线。
-- 冲线后写入 `LeaderboardEntry`（含 flips，不展示）并显示结算浮层。
+- 进度：弧长 s 增量处理回绕（超过半圈视为跨越起点）；用纯函数 `updateLapProgress`（`src/game/lapProgress.ts`）先判断冲线、再更新 `lastS`（顺序颠倒会导致永不冲线）；`completedDistance > 0.7 × totalLength` 且 s 从尾部跨到头部才冲线（`LAP_COMPLETION_RATIO = 0.7`，`src/game/laps.ts`）。
+- 冲线后：多圈未完则 `completeLap()` 记圈时并重置本圈进度继续；达到总圈数后写入 `LeaderboardEntry`（含 flips 与可选 laps/bestLapMs，不展示 flips）并显示结算浮层。

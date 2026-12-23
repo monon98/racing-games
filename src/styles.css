@@ -598,6 +598,11 @@ select {
   font-weight: 700;
 }
 
+.result-laps {
+  min-height: 20px;
+  margin: 0 0 2px;
+}
+
 .result-penalty {
   min-height: 20px;
   margin-bottom: 20px;

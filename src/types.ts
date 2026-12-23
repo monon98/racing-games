@@ -1,6 +1,9 @@
 /** 赛道来源：preset = 官方预设（固定布局）；simple/complex = 自定义随机生成 */
 export type TrackMode = 'preset' | 'simple' | 'complex';
 
+/** 可选圈数：单圈 / 3 圈 / 5 圈 */
+export type LapCount = 1 | 3 | 5;
+
 export interface TrackMeta {
   id: string;
   mode: TrackMode;
@@ -32,6 +35,10 @@ export interface LeaderboardEntry {
   distancePenaltyM: number;
   flips: number;
   date: number;
+  /** 可选：该成绩的圈数（旧记录缺省视为单圈） */
+  laps?: number;
+  /** 可选：多圈成绩中最快一圈用时（不含惩罚分摊） */
+  bestLapMs?: number;
 }
 
 export interface PlayerSettings {
@@ -40,4 +47,6 @@ export interface PlayerSettings {
   trackMode: TrackMode;
   /** 预设模式下选中的预设赛道 ID（来自代码内 PRESET_TRACKS） */
   trackPresetId: string;
+  /** 比赛圈数（1 / 3 / 5），默认 1 */
+  lapCount: LapCount;
 }

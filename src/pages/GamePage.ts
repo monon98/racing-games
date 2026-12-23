@@ -36,6 +36,7 @@ export function mountGamePage(root: HTMLElement): () => void {
       const opts: GameOptions = {
         playerName: settings.playerName,
         carColor: settings.carColor,
+        laps: settings.lapCount,
         onBack: () => {
           game?.dispose();
           window.location.hash = '#/start';

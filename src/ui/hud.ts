@@ -8,6 +8,12 @@ export interface HudData {
   drift: boolean;
   /** 当前玩家的个人最好成绩（毫秒）；无记录或尚未加载时为空 */
   personalBestMs?: number;
+  /** 当前圈（1 起，多圈时 HUD 显示“圈数”） */
+  currentLap: number;
+  /** 总圈数（>1 时显示圈数/最快圈行） */
+  totalLaps: number;
+  /** 已完成各圈中的最快圈用时；尚无完成圈时为空 */
+  bestLapMs?: number;
 }
 
 export interface HudResult {
@@ -24,6 +30,9 @@ export interface HudResult {
   isNewBest: boolean;
   /** 本次之前的榜内最好成绩；首个成绩时为空 */
   previousBestMs?: number;
+  /** 本次成绩圈数（>1 时结算标题为“N 圈完成”并显示最快圈） */
+  laps?: number;
+  bestLapMs?: number;
 }
 
 export interface HudRefs {
@@ -46,6 +55,8 @@ export function createHUD(container: HTMLElement): HudRefs {
       <div class="hud-panel hud-top-left">
         <div class="hud-row"><span class="hud-label">速度</span><span id="hud-speed">0 km/h</span></div>
         <div class="hud-row"><span class="hud-label">用时</span><span id="hud-time">00:00.00</span></div>
+        <div id="hud-lap-row" class="hud-row hidden"><span class="hud-label">圈数</span><span id="hud-lap">1 / 1</span></div>
+        <div id="hud-best-lap-row" class="hud-row hidden"><span class="hud-label">最快圈</span><span id="hud-bestlap">--</span></div>
         <div class="hud-row"><span class="hud-label">个人最佳</span><span id="hud-best">--</span></div>
         <div class="hud-row hud-penalty"><span class="hud-label">惩罚</span><span id="hud-penalty">+0s</span></div>
         <div id="hud-wrongway" class="hud-wrongway hidden">逆行中，请调头！</div>
@@ -60,8 +71,9 @@ export function createHUD(container: HTMLElement): HudRefs {
       </div>
       <div id="result-overlay" class="hud-overlay hidden">
         <div class="overlay-box">
-          <h2>单圈完成</h2>
+          <h2 id="result-title">单圈完成</h2>
           <p class="result-time" id="result-time">00:00.00</p>
+          <p id="result-laps" class="result-laps hidden"></p>
           <p id="result-rank" class="result-rank"></p>
           <p id="result-best" class="result-best"></p>
           <p id="result-penalty" class="result-penalty"></p>
@@ -77,6 +89,10 @@ export function createHUD(container: HTMLElement): HudRefs {
 
   const speedEl = container.querySelector<HTMLElement>('#hud-speed')!;
   const timeEl = container.querySelector<HTMLElement>('#hud-time')!;
+  const lapRowEl = container.querySelector<HTMLElement>('#hud-lap-row')!;
+  const lapEl = container.querySelector<HTMLElement>('#hud-lap')!;
+  const bestLapRowEl = container.querySelector<HTMLElement>('#hud-best-lap-row')!;
+  const bestLapEl = container.querySelector<HTMLElement>('#hud-bestlap')!;
   const bestEl = container.querySelector<HTMLElement>('#hud-best')!;
   const penaltyEl = container.querySelector<HTMLElement>('#hud-penalty')!;
   const pauseEl = container.querySelector<HTMLElement>('#pause-overlay')!;
@@ -86,7 +102,9 @@ export function createHUD(container: HTMLElement): HudRefs {
   const minimap = container.querySelector<HTMLCanvasElement>('#hud-minimap')!;
   const backBtn = container.querySelector<HTMLButtonElement>('#hud-back')!;
   const audioBtn = container.querySelector<HTMLButtonElement>('#hud-audio')!;
+  const resultTitleEl = container.querySelector<HTMLElement>('#result-title')!;
   const resultTimeEl = container.querySelector<HTMLElement>('#result-time')!;
+  const resultLapsEl = container.querySelector<HTMLElement>('#result-laps')!;
   const resultRankEl = container.querySelector<HTMLElement>('#result-rank')!;
   const resultBestEl = container.querySelector<HTMLElement>('#result-best')!;
   const resultPenaltyEl = container.querySelector<HTMLElement>('#result-penalty')!;
@@ -102,10 +120,17 @@ export function createHUD(container: HTMLElement): HudRefs {
 
   return {
     minimap,
-    update({ speedKmh, elapsedMs, timePenaltyMs, distancePenaltyM, drift, personalBestMs }) {
+    update({ speedKmh, elapsedMs, timePenaltyMs, distancePenaltyM, drift, personalBestMs, currentLap, totalLaps, bestLapMs }) {
       speedEl.textContent = `${Math.round(speedKmh)} km/h`;
       timeEl.textContent = fmtTime(elapsedMs);
       bestEl.textContent = personalBestMs === undefined ? '--' : fmtTime(personalBestMs);
+      const multi = totalLaps > 1;
+      lapRowEl.classList.toggle('hidden', !multi);
+      bestLapRowEl.classList.toggle('hidden', !multi || bestLapMs === undefined);
+      if (multi) {
+        lapEl.textContent = `${currentLap} / ${totalLaps}`;
+        bestLapEl.textContent = bestLapMs === undefined ? '--' : fmtTime(bestLapMs);
+      }
       const parts: string[] = [];
       if (timePenaltyMs > 0) parts.push(`+${(timePenaltyMs / 1000).toFixed(1)}s`);
       if (distancePenaltyM > 0.5) parts.push(`距离 -${distancePenaltyM.toFixed(1)}m`);
@@ -119,6 +144,15 @@ export function createHUD(container: HTMLElement): HudRefs {
       wrongWayEl.classList.toggle('hidden', !active);
     },
     showResult(result) {
+      const multi = result.laps !== undefined && result.laps > 1;
+      resultTitleEl.textContent = multi ? `${result.laps} 圈完成` : '单圈完成';
+      if (multi && result.bestLapMs !== undefined) {
+        resultLapsEl.textContent = `${result.laps} 圈 · 最快圈 ${fmtTime(result.bestLapMs)}`;
+        resultLapsEl.classList.remove('hidden');
+      } else {
+        resultLapsEl.textContent = '';
+        resultLapsEl.classList.add('hidden');
+      }
       resultTimeEl.textContent = fmtTime(result.lapTimeMs);
       if (!result.saved) {
         resultRankEl.textContent = '成绩保存失败';

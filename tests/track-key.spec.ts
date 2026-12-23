@@ -49,4 +49,24 @@ describe('track leaderboard key', () => {
     const d = trackLeaderboardKey({ mode: 'complex', presetId: null, seed: 7, version: 1 });
     check('identical custom descriptors yield identical keys', c === d && c !== a);
   });
+
+  it('separates multi-lap leaderboards while keeping single-lap keys stable', () => {
+    const meta = { mode: 'preset' as const, presetId: 'aurora-ring', seed: 1, version: 1 };
+    const single = trackLeaderboardKey(meta);
+    check('default is the single-lap key', single === 'preset:aurora-ring', single);
+    check('explicit 1 lap equals default', trackLeaderboardKey(meta, 1) === single);
+    check('3 laps appends a suffix', trackLeaderboardKey(meta, 3) === 'preset:aurora-ring:laps3', trackLeaderboardKey(meta, 3));
+    check('5 laps differs from 3', trackLeaderboardKey(meta, 5) !== trackLeaderboardKey(meta, 3));
+    const custom = { mode: 'complex' as const, presetId: null, seed: 42, version: 1 };
+    check(
+      'custom multi-lap key',
+      trackLeaderboardKey(custom, 3) === 'custom:complex:42:v1:laps3',
+      trackLeaderboardKey(custom, 3),
+    );
+    check(
+      'zero and negative laps fall back to single',
+      trackLeaderboardKey(meta, 0) === single && trackLeaderboardKey(meta, -2) === single,
+    );
+    check('fractional laps floor to an integer suffix', trackLeaderboardKey(meta, 3.9) === 'preset:aurora-ring:laps3');
+  });
 });

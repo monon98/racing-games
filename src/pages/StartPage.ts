@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TRACK_VERSION } from '../config';
+import { LAP_COUNT_OPTIONS, TRACK_VERSION } from '../config';
 import {
   getLeaderboard,
   listLibraryTracks,
@@ -8,7 +8,7 @@ import {
   replaceActiveTrack,
   saveLibraryTrack,
 } from '../storage/db';
-import { loadSettings, saveCarColor, savePlayerName, saveTrackMode, saveTrackPreset } from '../storage/settings';
+import { loadSettings, saveCarColor, saveLapCount, savePlayerName, saveTrackMode, saveTrackPreset } from '../storage/settings';
 import { trackLeaderboardKey } from '../storage/trackKey';
 import { buildTrack, generateCenterlinePoints } from '../track/generator';
 import { PRESET_TRACKS, getPresetTrack } from '../track/presets';
@@ -18,7 +18,7 @@ import { buildShareUrl, parseShareQuery } from '../track/share';
 import type { BuiltTrack } from '../track/generator';
 import { TrackPreview } from '../ui/TrackPreview';
 import { showConfirmDialog } from '../ui/confirmDialog';
-import type { LeaderboardEntry, TrackMode, TrackPackage } from '../types';
+import type { LapCount, LeaderboardEntry, TrackMode, TrackPackage } from '../types';
 import { fmtTime } from '../utils/format';
 import { randomPlayerName, randomSeed } from '../utils/random';
 
@@ -35,7 +35,7 @@ export function mountStartPage(root: HTMLElement): () => void {
     <div class="page start-page">
       <header class="start-header">
         <h1>极速赛道 Racing</h1>
-        <p>three.js 代码生成 · 单圈计时赛</p>
+        <p>three.js 代码生成 · 多圈计时赛</p>
       </header>
       <div class="start-grid">
         <section class="panel">
@@ -47,6 +47,10 @@ export function mountStartPage(root: HTMLElement): () => void {
           <label class="field">
             <span>汽车颜色</span>
             <input id="car-color" type="color" />
+          </label>
+          <label class="field">
+            <span>圈数</span>
+            <select id="lap-count"></select>
           </label>
           <button id="btn-start" class="btn btn-primary">开始游戏</button>
         </section>
@@ -82,7 +86,7 @@ export function mountStartPage(root: HTMLElement): () => void {
         </section>
 
         <section class="panel">
-          <h2>排行榜（当前赛道）</h2>
+          <h2 id="leaderboard-title">排行榜（当前赛道）</h2>
           <div id="leaderboard" class="leaderboard">加载中…</div>
         </section>
       </div>
@@ -95,12 +99,14 @@ export function mountStartPage(root: HTMLElement): () => void {
 
   const nameInput = root.querySelector<HTMLInputElement>('#player-name')!;
   const colorInput = root.querySelector<HTMLInputElement>('#car-color')!;
+  const lapSelect = root.querySelector<HTMLSelectElement>('#lap-count')!;
   const modeSelect = root.querySelector<HTMLSelectElement>('#track-mode')!;
   const presetSelect = root.querySelector<HTMLSelectElement>('#track-preset')!;
   const presetField = root.querySelector<HTMLLabelElement>('#preset-field')!;
   const librarySelect = root.querySelector<HTMLSelectElement>('#track-library')!;
   const libraryField = root.querySelector<HTMLLabelElement>('#library-field')!;
   const trackInfo = root.querySelector<HTMLElement>('#track-info')!;
+  const leaderboardTitleEl = root.querySelector<HTMLElement>('#leaderboard-title')!;
   const leaderboardEl = root.querySelector<HTMLElement>('#leaderboard')!;
   const toastEl = root.querySelector<HTMLElement>('#toast')!;
   const fileInput = root.querySelector<HTMLInputElement>('#file-import')!;
@@ -292,14 +298,17 @@ export function mountStartPage(root: HTMLElement): () => void {
   }
 
   async function renderLeaderboard(): Promise<void> {
+    const laps = selectedLaps();
+    leaderboardTitleEl.textContent = laps > 1 ? `排行榜（当前赛道 · ${laps} 圈）` : '排行榜（当前赛道）';
     if (!current) {
       leaderboardEl.textContent = '暂无赛道';
       return;
     }
     let entries: LeaderboardEntry[];
     try {
-      const key = trackLeaderboardKey(current.meta);
-      await migrateLeaderboard(current.meta.id, key);
+      const key = trackLeaderboardKey(current.meta, laps);
+      // 旧的随机 id 榜始终并入基础（单圈）键；随后按当前圈数键读取
+      await migrateLeaderboard(current.meta.id, trackLeaderboardKey(current.meta));
       entries = await getLeaderboard(key);
     } catch {
       leaderboardEl.textContent = '本地存档不可用，排行榜暂时无法读取';
@@ -330,6 +339,12 @@ export function mountStartPage(root: HTMLElement): () => void {
 
   function escapeHtml(s: string): string {
     return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] ?? c));
+  }
+
+  /** 当前选择的圈数（只接受 1/3/5，非法回退单圈） */
+  function selectedLaps(): LapCount {
+    const value = Number(lapSelect.value);
+    return value === 3 || value === 5 ? value : 1;
   }
 
   /** 通用激活流程：覆盖活动赛道 → 刷新页面 UI；排行榜按赛道身份保留，自定义/导入赛道同步入赛道库 */
@@ -480,6 +495,13 @@ export function mountStartPage(root: HTMLElement): () => void {
     const settings = loadSettings();
     nameInput.value = settings.playerName;
     colorInput.value = settings.carColor;
+    for (const count of LAP_COUNT_OPTIONS) {
+      const opt = document.createElement('option');
+      opt.value = String(count);
+      opt.textContent = count === 1 ? '单圈' : `${count} 圈`;
+      lapSelect.appendChild(opt);
+    }
+    lapSelect.value = String(settings.lapCount);
     // 预设下拉由数据驱动生成（后续新增预设自动出现）
     for (const p of PRESET_TRACKS) {
       const opt = document.createElement('option');
@@ -495,6 +517,10 @@ export function mountStartPage(root: HTMLElement): () => void {
     colorInput.addEventListener('input', () => {
       saveCarColor(colorInput.value);
       preview?.setColor(colorInput.value);
+    });
+    lapSelect.addEventListener('change', () => {
+      saveLapCount(selectedLaps());
+      void renderLeaderboard();
     });
     const regenBtn = root.querySelector<HTMLButtonElement>('#btn-regenerate')!;
     regenBtn.hidden = modeSelect.value === 'preset';
